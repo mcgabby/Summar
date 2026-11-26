@@ -33,11 +33,11 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
   - **Advanced Markdown Processing**: Converts Obsidian markdown to Slack-compatible formats
 - **Version Management**: View current plugin version and check for updates
   - Force update button becomes available when new versions are detected
-  - Automatic Obsidian restart after plugin updates
-  - Enhanced update mechanism with progress indicators
+  - A forced update restarts Obsidian. After an automatic update, use the reload link to activate the installed version.
+  - To use a test server for this vault, see [Testing plugin updates](#testing-plugin-updates).
 
 ### Webpage Tab
-- **Model Selection**: Choose AI model for web page summarization (gpt-4o, gpt-4.1, gpt-4.1-mini, gpt-5, gpt-5-mini, gpt-5-nano, gpt-5.1, gpt-5.2, gpt-5.2-chat-latest, o1-mini, o3-mini, gemini-2.0-flash, gemini-2.5-flash, gemini-3-pro-preview, gemini-3-flash-preview)
+- **Model Selection**: Choose AI model for web page summarization (gpt-4o, gpt-4.1, gpt-4.1-mini, gpt-5, gpt-5-mini, gpt-5-nano, gpt-5.1, gpt-5.2, gpt-5.2-chat-latest, o1-mini, o3-mini, gemini-2.0-flash, gemini-2.5-flash, gemini-3.1-pro-preview, gemini-3-flash-preview)
 - **Prompt Management**: 
   - Edit custom prompts for web page summarization
   - "Set default prompt" button to restore original settings
@@ -56,7 +56,7 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 - **Language Settings**: Select transcription language (Auto Detect, Korean, Japanese, English, Chinese, Thai, Vietnamese)
 - **Model Configuration**: 
   - STT (Speech-to-Text) model selection
-  - Transcript summary model selection
+  - Transcript summary model selection, including Gemini 3.1 Pro Preview
   - Custom prompts for STT and summarization with set default/revert functionality
 - **Custom Vocabulary Management**:
   - Enable the "Custom Vocabulary" option to provide comma-separated domain terms
@@ -77,7 +77,7 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 - **Command Management**: Create up to 10 custom commands
 - **Command Configuration**:
   - Menu name for context menu display
-  - AI model selection (gpt-4o, gpt-4.1, gpt-4.1-mini, gpt-5, gpt-5-mini, gpt-5-nano, gpt-5.1, gpt-5.2, gpt-5.2-chat-latest, o1-mini, o3-mini, gemini-2.0-flash, gemini-2.5-flash, gemini-3-pro-preview, gemini-3-flash-preview)
+  - AI model selection (gpt-4o, gpt-4.1, gpt-4.1-mini, gpt-5, gpt-5-mini, gpt-5-nano, gpt-5.1, gpt-5.2, gpt-5.2-chat-latest, o1-mini, o3-mini, gemini-2.0-flash, gemini-2.5-flash, gemini-3.1-pro-preview, gemini-3-flash-preview)
   - Custom prompt for selected text processing
   - Hotkey assignment (supports Ctrl/Cmd + Shift + Alt combinations)
   - Result handling options:
@@ -102,7 +102,7 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
   - Total API calls, tokens used, and costs
   - Success rates and average latency
   - Feature-wise breakdown with interactive charts
-  - Model usage statistics with cost tracking
+  - Estimated costs use the bundled price catalog. For Gemini 3.1 Pro Preview, the applicable rate depends on whether the request exceeds 200,000 input tokens.
 - **Conversation Retention**:
   - Configure automatic cleanup window (in minutes) for stored conversations
   - Controls how long conversation history and intermediate drafts remain available for reloading
@@ -272,6 +272,14 @@ Right-click on links in notes to access web page summarization:
 - **Error Handling**: Graceful handling of invalid URLs or network issues
 
 ## 8. Testing & Development
+
+### Testing plugin updates
+
+1. Install a build that supports `system.updateBaseUrl` in a test vault. Serve `manifest.json` and `summar.zip` from the same directory. Use a higher manifest version to exercise automatic updates.
+2. Close Obsidian. In the test vault’s `.obsidian/plugins/summar/data-v2.json`, add `"updateBaseUrl": "http://127.0.0.1:8765/"` to the existing `system` object.
+3. Reopen the vault and check the available version in Summar’s Common tab. The automatic check and the manual update button use the same server. The default GitHub source also provides release notes.
+
+To return to GitHub Releases, clear the value or remove the field while Obsidian is closed, then reopen the vault.
 
 ### Automated Testing Setup
 

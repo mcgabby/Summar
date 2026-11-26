@@ -2,17 +2,18 @@ import JSZip from 'jszip';
 import semver from "semver";
 
 import SummarPlugin from "./main";
+import { getUpdateSource } from "./updatesource";
 import { SummarDebug, SummarRequestUrl } from "./globals";
 import { normalizePath } from "obsidian";
 
 export class PluginUpdater {
   private plugin: SummarPlugin;
 
-  private REMOTE_MANIFEST_URL = 'https://github.com/mcgabby/Summar/releases/latest/download/manifest.json';
-  private PLUGIN_ZIP_URL = 'https://github.com/mcgabby/Summar/releases/latest/download/summar.zip';
+  readonly source: ReturnType<typeof getUpdateSource>;
 
   constructor(plugin: SummarPlugin) {
     this.plugin = plugin;
+    this.source = getUpdateSource(plugin.settingsv2.system.updateBaseUrl);
   }
 
   async updatePlugin(forceUpdate: boolean = false): Promise<void> {
@@ -20,7 +21,7 @@ export class PluginUpdater {
       // 최신 플러그인 다운로드 및 설치
       const zipName = normalizePath(this.plugin.PLUGIN_DIR + "/" + this.plugin.PLUGIN_ID + ".zip");
       SummarDebug.log(1, `Downloading plugin as ${zipName}`);
-      await this.downloadPlugin(this.PLUGIN_ZIP_URL, zipName);
+      await this.downloadPlugin(this.source.zipUrl, zipName);
       await this.extractZip(zipName, this.plugin.PLUGIN_DIR);
       await this.plugin.app.vault.adapter.remove(zipName);
 
@@ -70,7 +71,7 @@ export class PluginUpdater {
     try {
       SummarDebug.log(1, 'Checking for plugin updates...');
       const localVersion = await this.getLocalVersion();
-      const remoteVersion = await this.getRemoteVersion(this.REMOTE_MANIFEST_URL);
+      const remoteVersion = await this.getRemoteVersion();
 
       SummarDebug.log(1, `Local version: ${localVersion}`);
       SummarDebug.log(1, `Remote version: ${remoteVersion}`);
@@ -106,7 +107,8 @@ export class PluginUpdater {
   }
 
   // 원격 manifest.json에서 버전 가져오기
-  private async getRemoteVersion(url: string): Promise<string | null> {
+  async getRemoteVersion(): Promise<string | null> {
+    const url = this.source.manifestUrl;
     interface Manifest {
       version: string;
     }

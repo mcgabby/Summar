@@ -1,0 +1,114 @@
+{
+  "catalog_version": 1,
+  "model_list": {
+    "webModel": {
+      "default": "gpt-6-luna",
+      "models": {
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.1-sol": "gpt-6.1-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-6-sol": "gpt-6-sol",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
+        "gpt-5.2": "gpt-5.2",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview": "gemini-3.1-pro-preview"
+      }
+    },
+    "pdfModel": {
+      "default": "gpt-6-luna",
+      "models": {
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.1-sol": "gpt-6.1-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-6-sol": "gpt-6-sol",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
+        "gpt-5.2": "gpt-5.2"
+      }
+    },
+    "sttModel": {
+      "default": "gpt-transcribe",
+      "models": {
+        "gpt-transcribe": "gpt-transcribe",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview"
+      }
+    },
+    "transcriptSummaryModel": {
+      "default": "gpt-6-luna",
+      "models": {
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.1-sol": "gpt-6.1-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-6-sol": "gpt-6-sol",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
+        "gpt-5.2": "gpt-5.2",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview": "gemini-3.1-pro-preview"
+      }
+    },
+    "customModel": {
+      "default": "gpt-6-luna",
+      "models": {
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.1-sol": "gpt-6.1-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-6-sol": "gpt-6-sol",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
+        "gpt-5.2": "gpt-5.2",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview": "gemini-3.1-pro-preview"
+      }
+    }
+  },
+  "retired_models": {
+    "gpt-4o": "gpt-6-luna",
+    "gpt-4o-2024-08-06": "gpt-6-luna",
+    "gpt-4o-2024-11-20": "gpt-6-luna",
+    "gpt-4o-mini": "gpt-6-luna",
+    "gpt-4o-mini-2024-07-18": "gpt-6-luna",
+    "gpt-4.1": "gpt-6-luna",
+    "gpt-4.1-2025-04-14": "gpt-6-luna",
+    "gpt-4.1-mini": "gpt-6-luna",
+    "gpt-4.1-mini-2025-04-14": "gpt-6-luna",
+    "gpt-5-nano": "gpt-6-luna",
+    "gpt-5-nano-2025-08-07": "gpt-6-luna",
+    "gpt-5": "gpt-6.1-sol",
+    "gpt-5-2025-08-07": "gpt-6.1-sol",
+    "gpt-5-mini": "gpt-6.1-terra",
+    "gpt-5-mini-2025-08-07": "gpt-6.1-terra",
+    "gpt-5.1": "gpt-6-sol",
+    "gpt-5.1-2025-11-13": "gpt-6-sol",
+    "gpt-5.2-chat-latest": "gpt-5.6-sol",
+    "o3-mini": "gpt-5.6-sol",
+    "o3-mini-2025-01-31": "gpt-5.6-sol",
+    "gpt-4o-2024-05-13": "gpt-5.6-sol",
+    "o1-mini": "gpt-5.6-terra",
+    "o4-mini": "gpt-5.6-terra",
+    "o4-mini-2025-04-16": "gpt-5.6-terra",
+    "whisper-1": "gpt-transcribe",
+    "gpt-4o-transcribe": "gpt-transcribe",
+    "gpt-4o-mini-transcribe": "gpt-transcribe",
+    "gpt-4o-mini-transcribe-2025-03-20": "gpt-transcribe",
+    "gpt-4o-mini-transcribe-2025-12-15": "gpt-transcribe",
+    "gemini-3-pro-preview": "gemini-3.1-pro-preview",
+    "gemini-2.0-flash": "gemini-3.6-flash",
+    "gemini-2.0-flash-001": "gemini-3.6-flash",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    "gemini-2.5-pro": "gemini-3.8-flash"
+  }
+}

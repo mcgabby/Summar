@@ -198,3 +198,4 @@ Architecture overview for unified calendar scheduling support:
 - **2026-02-19**: Added Google Meet auto-detection via AppleScript browser tab scanning (Chrome, Safari, Edge) with recording start/stop prompt
 - **2026-02-19**: Unified calendar scheduling to support both CalDAV and Google Calendar with `calendarType` setting
 - **2026-02-19**: Renamed Zoom-specific settings to video-meeting-agnostic names and consolidated schema migration to v2.0.2
+- **1.3.6 (unreleased)** — Set a per-vault plugin update source, select Gemini 3.1 Pro Preview for web summaries, transcript summaries and custom commands, and estimate API costs using the November 24 pricing catalog. [Update instructions](docs/user-manual.md#testing-plugin-updates)

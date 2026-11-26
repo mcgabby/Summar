@@ -303,6 +303,7 @@ activateTab(tabId: string): void {
 
     // Current version과 Available version을 Setting UI로 분리
     const currentVersion = this.plugin.manifest.version;
+    const pluginUpdater = new PluginUpdater(this.plugin);
     let remoteVersion: string | null = null;
     let forceUpdateButton: ButtonComponent | undefined; // undefined 허용
 
@@ -323,7 +324,6 @@ activateTab(tabId: string): void {
           button.setDisabled(true);
           button.setButtonText('Updating...');
           try {
-            const pluginUpdater = new PluginUpdater(this.plugin);
             await pluginUpdater.updatePlugin(true);
           } catch (error) {
             SummarDebug.error(1, 'Error during plugin update:', error);
@@ -336,9 +336,7 @@ activateTab(tabId: string): void {
     // 비동기로 최신 버전 정보 가져와서 UI 업데이트
     (async () => {
       try {
-        const pluginUpdater = new PluginUpdater(this.plugin);
-        // @ts-ignore
-        remoteVersion = await pluginUpdater.getRemoteVersion(pluginUpdater.REMOTE_MANIFEST_URL);
+        remoteVersion = await pluginUpdater.getRemoteVersion();
         if (remoteVersion) {
           versionSetting.setDesc(`Available version: ${remoteVersion}`);
           if (forceUpdateButton) {
@@ -347,6 +345,7 @@ activateTab(tabId: string): void {
               forceUpdateButton.setDisabled(false);
               forceUpdateButton.setCta(); // Obsidian 스타일 강조
               
+              if (!pluginUpdater.source.usesGitHubReleaseNotes) return;
               const response = await SummarRequestUrl(this.plugin,"https://api.github.com/repos/mcgabby/summar/releases/latest", false);
               const body = response.json.body;
               if (body && body.length > 0) {  

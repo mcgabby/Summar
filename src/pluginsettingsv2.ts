@@ -1,4 +1,5 @@
 import { App, normalizePath } from "obsidian";
+import { SUMMAR_UPDATE_BASE_URL } from "./updatesource";
 import { SummarDebug } from "./globals";
 
 // 커스텀 명령어 인터페이스
@@ -145,12 +146,14 @@ export class PluginSettingsV2 {
   system: {
     debugLevel: number;
     testUrl: string;
+    updateBaseUrl: string;
     autoUpdateInterval: number;
     settingHelper: string;
     calendarType: 'CalDAV' | 'GCal';
   } = {
     debugLevel: 0,
     testUrl: "",
+    updateBaseUrl: SUMMAR_UPDATE_BASE_URL,
     autoUpdateInterval: 1000 * 60 * 60 * 24, // 24시간 (밀리초)
     settingHelper: "",
     calendarType: 'CalDAV'
@@ -249,6 +252,7 @@ export class PluginSettingsV2 {
     Object.assign(this.system, {
       debugLevel: 0,
       testUrl: "",
+      updateBaseUrl: SUMMAR_UPDATE_BASE_URL,
       autoUpdateInterval: 1000 * 60 * 60 * 24,
       settingHelper: "",
       calendarType: 'CalDAV'

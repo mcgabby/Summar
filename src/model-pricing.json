@@ -1,5 +1,31 @@
 {
+  "_meta": {
+    "asOf": "2026-11-24",
+    "currency": "USD",
+    "basis": "Standard paid API rates per 1000 uncached tokens, or per minute for OpenAI transcription. OpenAI text rates use short context where tiers apply.",
+    "sources": [
+      "https://developers.openai.com/api/docs/pricing",
+      "https://ai.google.dev/gemini-api/docs/pricing"
+    ]
+  },
   "openai": {
+    "gpt-6.2-astra": { "inputPerK": 0.008, "outputPerK": 0.04 },
+    "gpt-6.2-sol": { "inputPerK": 0.002, "outputPerK": 0.01 },
+    "gpt-6-astra": { "inputPerK": 0.01, "outputPerK": 0.05 },
+    "gpt-6.1-sol": { "inputPerK": 0.002, "outputPerK": 0.01 },
+    "gpt-6.1-terra": { "inputPerK": 0.001, "outputPerK": 0.005 },
+    "gpt-6-luna": { "inputPerK": 0.0001, "outputPerK": 0.0005 },
+    "gpt-6-sol": { "inputPerK": 0.002, "outputPerK": 0.01 },
+    "gpt-5.6-sol": { "inputPerK": 0.004, "outputPerK": 0.02 },
+    "gpt-5.6-terra": { "inputPerK": 0.002, "outputPerK": 0.012 },
+    "gpt-5.6-luna": { "inputPerK": 0.0002, "outputPerK": 0.0012 },
+    "gpt-5.5": { "inputPerK": 0.005, "outputPerK": 0.03 },
+    "gpt-5.5-pro": { "inputPerK": 0.03, "outputPerK": 0.18 },
+    "gpt-5.4": { "inputPerK": 0.0025, "outputPerK": 0.015 },
+    "gpt-5.4-pro": { "inputPerK": 0.03, "outputPerK": 0.18 },
+    "gpt-5.4-mini": { "inputPerK": 0.00075, "outputPerK": 0.0045 },
+    "gpt-5.4-nano": { "inputPerK": 0.0002, "outputPerK": 0.00125 },
+    "gpt-5-pro": { "inputPerK": 0.015, "outputPerK": 0.12 },
     "gpt-5.2": { "inputPerK": 0.00175, "outputPerK": 0.014 },
     "gpt-5.2-pro": { "inputPerK": 0.021, "outputPerK": 0.168 },
     "gpt-5.2-chat-latest": { "inputPerK": 0.00175, "outputPerK": 0.014 },
@@ -39,11 +65,25 @@
     "codex-mini-latest": { "inputPerK": 0.0015, "outputPerK": 0.006 },
     "computer-use-preview": { "inputPerK": 0.003, "outputPerK": 0.012 },
     "gpt-image-1": { "inputPerK": 0.005, "outputPerK": 0.000 },
+    "gpt-transcribe": { "inputPerMinute": 0.0045 },
+    "gpt-4o-transcribe-diarize": { "inputPerMinute": 0.006 },
     "whisper-1": { "inputPerMinute": 0.006 },
     "gpt-4o-transcribe": { "inputPerMinute": 0.006 },
     "gpt-4o-mini-transcribe": { "inputPerMinute": 0.003 }
   },
   "gemini": {
+    "gemini-4-carbon": { "inputPerK": 0.002, "outputPerK": 0.010, "audioPerK": 0.002 },
+    "gemini-4-argon": { "inputPerK": 0.002, "outputPerK": 0.010, "audioPerK": 0.002 },
+    "gemini-4-neon": { "inputPerK": 0.003, "outputPerK": 0.015, "audioPerK": 0.003 },
+    "gemini-4-hydrogen": { "inputPerK": 0.0015, "outputPerK": 0.0075, "audioPerK": 0.0015 },
+    "gemini-3.8-flash": { "inputPerK": 0.00075, "outputPerK": 0.00375, "audioPerK": 0.00075 },
+    "gemini-3.6-flash": { "inputPerK": 0.00075, "outputPerK": 0.00375, "audioPerK": 0.00075 },
+    "gemini-3.5-flash-lite": { "inputPerK": 0.0003, "outputPerK": 0.0025, "audioPerK": 0.0003 },
+    "gemini-3.1-flash-lite": { "inputPerK": 0.00025, "outputPerK": 0.0015, "audioPerK": 0.0005 },
+    "gemini-3.1-pro-preview": {
+      "under200k": { "inputPerK": 0.002, "outputPerK": 0.012 },
+      "over200k": { "inputPerK": 0.004, "outputPerK": 0.018 }
+    },
     "gemini-3-pro-preview": {
       "under200k":   { "inputPerK": 0.002,  "outputPerK": 0.012 },
       "over200k":    { "inputPerK": 0.004,  "outputPerK": 0.018 }

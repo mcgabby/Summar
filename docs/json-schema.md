@@ -51,7 +51,7 @@
 - `isDesktopOnly`: 데스크탑 전용 여부 (false - 모바일 지원)
 - `minAppVersion`: 최소 지원 Obsidian 버전 (예: "0.13.0")
 - `name`: 플러그인 이름 (예: "Summar: AI-Powered Summarizer")
-- `version`: 플러그인 버전 (예: "1.1.77")
+- `version`: 플러그인 배포 버전. 1.3.6 작업본의 값은 `1.3.6`이다.
 - `mcwork`: 내부 작업 버전 (예: "1.0.0")
 
 ---
@@ -65,7 +65,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
     - `default`: 기본 모델 (예: "gpt-4.1-mini")
     - `models`: 사용 가능한 모델 목록
       - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`, `o1-mini`, `o3-mini`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3-pro-preview`, `gemini-3-flash-preview`
+      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`
   - `pdfModel`: PDF 요약용 모델 그룹
     - `default`: 기본 모델 (예: "gpt-4o")
     - `models`: 사용 가능한 모델 목록
@@ -79,12 +79,12 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
     - `default`: 기본 모델 (예: "gpt-4.1-mini")
     - `models`: 사용 가능한 모델 목록
       - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`, `o1-mini`, `o3-mini`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3-pro-preview`, `gemini-3-flash-preview`
+      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`
   - `customModel`: 커스텀 명령용 모델 그룹
     - `default`: 기본 모델 (예: "gpt-4.1-mini")
     - `models`: 사용 가능한 모델 목록
       - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`, `o1-mini`, `o3-mini`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3-pro-preview`, `gemini-3-flash-preview`
+      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`
 ---
 
 ## prompts.json
@@ -118,7 +118,13 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 
 ## model-pricing.json
 
-모델별 과금 정보 - OpenAI와 Gemini 모델의 토큰당 가격 정보
+통계 화면은 요청 모델 ID로 단가를 찾아 비용을 추정한다. 2026-11-24 기준 가격표에는 OpenAI 61개와 Gemini 15개 항목이 있다. 기능별 선택지는 `models.json`에서 관리한다. [전체 단가표](../src/model-pricing.json)
+
+- `_meta.asOf`, `currency`, `basis`, `sources`에 기준일·통화·요금 기준·공식 출처를 기록한다.
+- `inputPerK`, `outputPerK`, `audioPerK`는 1,000토큰당 USD, OpenAI 파일 전사의 `inputPerMinute`는 분당 USD다. 예를 들어 `gpt-transcribe`의 분당 단가는 $0.0045다.
+- `gemini-3.1-pro-preview`는 입력 200,000토큰 이하에서 `under200k`(입력 $0.002, 출력 $0.012), 초과 시 `over200k`(입력 $0.004, 출력 $0.018)를 적용한다. 기존 모델 항목은 이전 사용 기록의 비용 계산에도 쓰인다.
+
+아래는 공급자별 항목 예시다.
 
 - `openai`: OpenAI 모델별 과금 정보
   - `gpt-5.2`: `{ "inputPerK": 0.00175, "outputPerK": 0.014 }`
@@ -449,6 +455,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 - `debugLevel`: 디버그 레벨 0-3 (number, 기본: 0)
 - `testUrl`: 테스트용 URL (string, 기본: "")
 - `autoUpdateInterval`: 자동 업데이트 주기 (number, 기본: 86400000)
+- `updateBaseUrl`은 플러그인 업데이트 파일을 제공하는 디렉터리 URL이다. 필드가 없거나 공백이면 기본값 `https://github.com/mcgabby/Summar/releases/latest/download`를 사용한다. 자동·수동 업데이터는 끝 슬래시를 정리한 뒤 각각 `/manifest.json`과 `/summar.zip`을 붙인다. 이 필드는 기존 V2 스키마 2.0.2에서 읽을 수 있다.
 - `settingHelper`: Setting Helper 내 상태 저장 (string, 기본: "")
 
 ### V1→V2 마이그레이션
