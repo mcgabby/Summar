@@ -169,7 +169,7 @@ describe('PdfHandler', () => {
     test('should successfully convert PDF to markdown', async () => {
       await pdfHandler.convertToMarkdownFromPdf(mockFile);
 
-      expect(pdfHandler.initOutputRecord).toHaveBeenCalledWith('pdf', false);
+      expect(pdfHandler.initOutputRecord).toHaveBeenCalledWith('pdf');
       expect(mockSummarAI.hasKey).toHaveBeenCalled();
       expect(mockPdfToPng.isPopplerInstalled).toHaveBeenCalled();
       expect(mockPdfToPng.convert).toHaveBeenCalled();
@@ -188,6 +188,15 @@ describe('PdfHandler', () => {
       expect(pdfHandler.initOutputRecord).toHaveBeenCalled();
       expect(mockSummarAI.hasKey).toHaveBeenCalled();
       expect(mockPdfToPng.isPopplerInstalled).not.toHaveBeenCalled();
+    });
+
+    test("does not render or send a PDF with a previously saved Gemini model", async () => {
+      mockPlugin.settingsv2.pdf.pdfModel = "gemini-3.5-flash-lite";
+      await pdfHandler.convertToMarkdownFromPdf(mockFile);
+
+      expect(mockPdfToPng.convert).not.toHaveBeenCalled();
+      expect(mockSummarAI.completeWithBody).not.toHaveBeenCalled();
+      expect(mockPlugin.settingsv2.pdf.pdfModel).toBe("gemini-3.5-flash-lite");
     });
 
     test('should handle Poppler not installed', async () => {

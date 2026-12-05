@@ -1,3 +1,4 @@
+import { modelSelectionText } from "./model-selection-text";
 import SummarPlugin from "./main";
 import { SummarViewContainer, SummarDebug } from "./globals";
 import { SummarAI } from "./summarai";
@@ -34,7 +35,11 @@ export class CustomCommandHandler extends SummarViewContainer {
 		}
 
 		
-		const cmdModel = command.model || 'gpt-4o';
+		const cmdModel = this.plugin.getEffectiveModel("customModel", command.model);
+		if (!cmdModel) {
+			SummarDebug.Notice(0, modelSelectionText().choose);
+			return;
+		}
 		const cmdPrompt = command.prompt || '';
 		const appendToNote = command.appendToNote;
 		const copyToClipboard = command.copyToClipboard;

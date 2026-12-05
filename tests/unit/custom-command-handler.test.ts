@@ -69,6 +69,7 @@ describe('CustomCommandHandler', () => {
 
         // Mock plugin with custom commands configuration
         mockPlugin = {
+            getEffectiveModel: jest.fn((_category: string, selected: string) => selected || "gpt-6-luna"),
             settingsv2: {
                 custom: {
                     command: [
@@ -274,7 +275,7 @@ describe('CustomCommandHandler', () => {
 
             await customCommandHandler.executePrompt(selectedText, 'custom-command-1');
 
-            expect(SummarAI).toHaveBeenCalledWith(mockPlugin, 'gpt-4o', 'custom');
+            expect(SummarAI).toHaveBeenCalledWith(mockPlugin, 'gpt-6-luna', 'custom');
         });
 
         test('should handle command with empty prompt', async () => {
@@ -407,6 +408,13 @@ describe('CustomCommandHandler', () => {
             expect(command.prompt).toBeDefined();
             expect(command.appendToNote).toBeDefined();
             expect(command.copyToClipboard).toBeDefined();
+        });
+
+        test("does not send an implicit model to an unverified endpoint", async () => {
+            mockPlugin.settingsv2.custom.command[0].model = "";
+            (mockPlugin.getEffectiveModel as jest.Mock).mockReturnValue("");
+            await customCommandHandler.executePrompt("test", "custom-command-1");
+            expect(mockSummarAI.complete).not.toHaveBeenCalled();
         });
     });
 });

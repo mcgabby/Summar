@@ -1,5 +1,6 @@
 import SummarPlugin from "./main";
 import { SummarDebug } from "./globals";
+import type { ModelCategory } from "./types";
 import semver from "semver"
 
 // API 로그 인터페이스
@@ -874,14 +875,15 @@ SummarDebug.log(3, `model: ${m}, matched: ${matchedKey}, inputPerK: ${price.inpu
             transcriptSummaryModel: ['stt-summary', 'stt-refine'],
             customModel: ['custom', 'conversation']
         };
-        const modelList = this.plugin.modelsJson?.model_list || {};
+        const modelList = this.plugin.modelsJson?.model_list;
 
         // SummarDebug.log(1, "modelList in logAPICallTest:\n", JSON.stringify(modelList));
 
         // feature별 모델 목록 생성
         const featureModels: Record<string, string[]> = {};
-        Object.entries(modelFeatureMap).forEach(([modelKey, features]) => {
-            const modelsObj = modelList[modelKey]?.models || {};
+        (Object.keys(modelFeatureMap) as ModelCategory[]).forEach((modelKey) => {
+            const features = modelFeatureMap[modelKey];
+            const modelsObj = modelList?.[modelKey]?.models || {};
             const models = Object.keys(modelsObj);
             features.forEach(f => {
                 featureModels[f] = models;

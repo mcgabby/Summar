@@ -130,7 +130,7 @@ describe('ConfluenceHandler', () => {
             expect(mockConfluenceAPI.getPageContent).toHaveBeenCalledWith('123456');
 
             // Verify flow
-            expect(confluenceHandler.initOutputRecord).toHaveBeenCalledWith('web', false);
+            expect(confluenceHandler.initOutputRecord).toHaveBeenCalledWith('web');
             expect(confluenceHandler.updateOutputText).toHaveBeenCalledWith('Fetching and summarizing...');
             expect(confluenceHandler.startTimer).toHaveBeenCalled();
             expect(confluenceHandler.updateOutputText).toHaveBeenCalledWith('Fedtched page content');

@@ -1,5 +1,5 @@
 import { App, normalizePath } from "obsidian";
-import { SUMMAR_UPDATE_BASE_URL } from "./updatesource";
+import { isLegacyGeminiGatewayModel, LEGACY_GEMINI_STT_FALLBACK } from "./gemini-model-filter";
 import { SummarDebug } from "./globals";
 
 // 커스텀 명령어 인터페이스
@@ -17,6 +17,7 @@ export class PluginSettingsV2 {
   private app: App;
   private pluginId: string;
   private settingsPath: string;
+  private canSaveSettings = true;
 
   // 설정 데이터 구조
   schemaVersion: string = "2.0.2";
@@ -146,14 +147,13 @@ export class PluginSettingsV2 {
   system: {
     debugLevel: number;
     testUrl: string;
-    updateBaseUrl: string;
+    updateBaseUrl?: string;
     autoUpdateInterval: number;
     settingHelper: string;
     calendarType: 'CalDAV' | 'GCal';
   } = {
     debugLevel: 0,
     testUrl: "",
-    updateBaseUrl: SUMMAR_UPDATE_BASE_URL,
     autoUpdateInterval: 1000 * 60 * 60 * 24, // 24시간 (밀리초)
     settingHelper: "",
     calendarType: 'CalDAV'
@@ -252,50 +252,46 @@ export class PluginSettingsV2 {
     Object.assign(this.system, {
       debugLevel: 0,
       testUrl: "",
-      updateBaseUrl: SUMMAR_UPDATE_BASE_URL,
       autoUpdateInterval: 1000 * 60 * 60 * 24,
       settingHelper: "",
       calendarType: 'CalDAV'
     });
+    delete this.system.updateBaseUrl;
+  }
+
+  private parseSettings(raw: string): Partial<PluginSettingsV2> {
+    const loaded: unknown = JSON.parse(raw);
+    if (!loaded || typeof loaded !== "object" || Array.isArray(loaded)) {
+      throw new Error("Invalid Summar settings file");
+    }
+    return loaded as Partial<PluginSettingsV2>;
   }
 
   /**
    * 설정 파일을 로드합니다
    */
-  async loadSettings(): Promise<PluginSettingsV2> {
+  async loadSettings(): Promise<"loaded" | "missing" | "migrated"> {
+    this.canSaveSettings = false;
     try {
-      if (await this.app.vault.adapter.exists(this.settingsPath)) {
-        SummarDebug.log(1, `Loading settings from: ${this.settingsPath}`);
-
-        const rawData = await this.app.vault.adapter.read(this.settingsPath);
-        const loadedSettings = JSON.parse(rawData) as Partial<PluginSettingsV2>;
-
-        // 마이그레이션
-        let migrated = false;
-        if (loadedSettings.schemaVersion === "2.0.0" || loadedSettings.schemaVersion === "2.0.1") {
-          await this.migrateToV202(loadedSettings);
-          migrated = true;
-        }
-        // 로드된 설정을 현재 객체에 병합
-        this.mergeWithLoaded(loadedSettings);
-        if (migrated) {
-          await this.saveSettings();
-          SummarDebug.log(1, `Migration completed and saved. Schema version: ${this.schemaVersion}`);
-        }
-
-        this.sanitizeGeminiModels();
-
-        SummarDebug.log(1, `Settings loaded successfully. Schema version: ${this.schemaVersion}`);
-        return this;
-      } else {
-        SummarDebug.log(1, `Settings file not found: ${this.settingsPath}. Using default settings.`);
+      if (!await this.app.vault.adapter.exists(this.settingsPath)) {
         this.resetToDefaults();
-        return this;
+        this.canSaveSettings = true;
+        return "missing";
       }
+
+      const raw = await this.app.vault.adapter.read(this.settingsPath);
+      const settings = this.parseSettings(raw);
+      const migrated = settings.schemaVersion === "2.0.0" || settings.schemaVersion === "2.0.1";
+      if (migrated) await this.migrateToV202(settings);
+
+      delete this.system.updateBaseUrl;
+      this.mergeWithLoaded(settings);
+      this.sanitizeLegacyGeminiSttModel();
+      this.canSaveSettings = true;
+      return migrated ? "migrated" : "loaded";
     } catch (error) {
       SummarDebug.error(1, "Error loading settings:", error);
-      this.resetToDefaults();
-      return this;
+      throw error;
     }
   }
 
@@ -364,31 +360,11 @@ export class PluginSettingsV2 {
     }
   }
 
-  /**
-   * geminiApiEndpoint가 설정되어 있을 때, 허용되지 않은 gemini 모델을 gemini-2.5-flash로 대치합니다
-   */
-  private sanitizeGeminiModels(): void {
+  private sanitizeLegacyGeminiSttModel(): void {
     const endpoint = this.common.geminiApiEndpoint?.trim();
-    if (!endpoint) return;
-
-    const ALLOWED_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro'];
-    const FALLBACK_MODEL = 'gemini-2.5-flash';
-
-    const sanitize = (model: string): string => {
-      if (model.startsWith('gemini-') && !ALLOWED_GEMINI_MODELS.includes(model)) {
-        return FALLBACK_MODEL;
-      }
-      return model;
-    };
-
-    this.web.webModel = sanitize(this.web.webModel);
-    this.pdf.pdfModel = sanitize(this.pdf.pdfModel);
-    this.recording.sttModel = sanitize(this.recording.sttModel);
-    this.recording.transcriptSummaryModel = sanitize(this.recording.transcriptSummaryModel);
-    this.conversation.conversationModel = sanitize(this.conversation.conversationModel);
-
-    for (const cmd of this.custom.command) {
-      cmd.model = sanitize(cmd.model);
+    const model = this.recording.sttModel;
+    if (endpoint && model?.startsWith("gemini-") && !isLegacyGeminiGatewayModel(model)) {
+      this.recording.sttModel = LEGACY_GEMINI_STT_FALLBACK;
     }
   }
 
@@ -396,8 +372,9 @@ export class PluginSettingsV2 {
    * 설정을 파일에 저장합니다
    */
   async saveSettings(): Promise<void> {
+    if (!this.canSaveSettings) throw new Error("Reload Summar settings before saving");
     try {
-      this.sanitizeGeminiModels();
+      this.sanitizeLegacyGeminiSttModel();
 
       const pluginDir = normalizePath(`/.obsidian/plugins/${this.pluginId}`);
       await this.app.vault.adapter.mkdir(pluginDir);
@@ -412,11 +389,27 @@ export class PluginSettingsV2 {
         custom: this.custom,
         schedule: this.schedule,
         conversation: this.conversation,
-        system: this.system
+        system: { ...this.system }
       };
-      
-      const jsonData = JSON.stringify(settingsData, null, 2);
-      await this.app.vault.adapter.write(this.settingsPath, jsonData);
+
+      // Keep the disk value authoritative, including when it was edited after startup.
+      delete settingsData.system.updateBaseUrl;
+      const serialize = (raw?: string) => {
+        if (raw !== undefined) {
+          const updateBaseUrl = this.parseSettings(raw).system?.updateBaseUrl;
+          if (updateBaseUrl !== undefined) settingsData.system.updateBaseUrl = updateBaseUrl;
+        }
+        return JSON.stringify(settingsData, null, 2);
+      };
+
+      const adapter = this.app.vault.adapter;
+      if (!await adapter.exists(this.settingsPath)) {
+        await adapter.write(this.settingsPath, serialize());
+      } else if (typeof adapter.process === "function") {
+        await adapter.process(this.settingsPath, serialize);
+      } else {
+        await adapter.write(this.settingsPath, serialize(await adapter.read(this.settingsPath)));
+      }
       
       SummarDebug.log(1, `Settings saved to: ${this.settingsPath}`);
     } catch (error) {

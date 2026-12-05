@@ -1,3 +1,4 @@
+import { modelSelectionText } from "../model-selection-text";
 import { setIcon } from "obsidian";
 import { ISummarComposerManager, ISummarViewContext, SummarOutputRecord } from "./SummarViewTypes";
 import { getFileBaseName, SummarDebug } from "../globals";
@@ -124,7 +125,7 @@ export class SummarComposerManager implements ISummarComposerManager {
     // createComposerHeader 사용
     const header = createComposerHeader('compose prompt', buttons, this.context, { 
       icon: 'message-square',
-      selectedModel: this.context.plugin.settingsv2.conversation.conversationModel ? this.context.plugin.settingsv2.conversation.conversationModel : 'gpt-4.1-mini'
+      selectedModel: this.context.plugin.settingsv2.conversation.conversationModel
     });
 
     // label element 참조 저장
@@ -514,6 +515,10 @@ export class SummarComposerManager implements ISummarComposerManager {
     // SummarDebug.Notice(1, `Composer message: ${message}`);
     // Get selected model from modelchip
     const selectedModel = this.getSelectedModel();
+    if (!selectedModel) {
+      SummarDebug.Notice(0, modelSelectionText().choose);
+      return;
+    }
     const summarai = new SummarAI(this.context.plugin, selectedModel, 'conversation');
     if (!summarai.hasKey(true)) return;
     
@@ -814,22 +819,9 @@ export class SummarComposerManager implements ISummarComposerManager {
 
   // Get selected model from modelchip in composer header
   private getSelectedModel(): string {
-    try {
-      const composerElement = this.context.containerEl.querySelector('.composer-header');
-      if (!composerElement) {
-        return 'gpt-4.1-mini'; // fallback
-      }
-
-      const modelChip = composerElement.querySelector('.composer-model-chip') as HTMLElement;
-      if (!modelChip) {
-        return 'gpt-4.1-mini'; // fallback
-      }
-
-      const selectedModel = modelChip.getAttribute('data-model');
-      return selectedModel || 'gpt-4.1-mini'; // fallback
-    } catch (error) {
-      SummarDebug.log(1, `Error getting selected model: ${error}`);
-      return 'gpt-4.1-mini'; // fallback
-    }
+    const { containerEl, plugin } = this.context;
+    const selected = containerEl.querySelector('.composer-header .composer-model-chip')?.getAttribute('data-model')
+      ?? plugin.settingsv2.conversation.conversationModel;
+    return plugin.getEffectiveModel("customModel", selected);
   }
 }

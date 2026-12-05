@@ -4,6 +4,8 @@ import { SummarAI } from "./summarai";
 import { PdfToPng } from "./pdftopng";
 import { JsonBuilder } from "./jsonbuilder";
 import { normalizePath } from "obsidian";
+import { isOpenAiModel } from "./model-selection";
+import { modelSelectionText } from "./model-selection-text";
 
 
 export class PdfHandler extends SummarViewContainer {
@@ -31,9 +33,14 @@ export class PdfHandler extends SummarViewContainer {
 	}
 
 	async convertToMarkdownFromPdf(file: any): Promise<void> {
+		const modelName = this.plugin.settingsv2.pdf.pdfModel;
+		if (!isOpenAiModel(modelName)) {
+			SummarDebug.Notice(0, modelSelectionText().pdf);
+			return;
+		}
 		this.initOutputRecord("pdf");
 
-		const summarai = new SummarAI(this.plugin, this.plugin.settingsv2.pdf.pdfModel, 'pdf');
+		const summarai = new SummarAI(this.plugin, modelName, 'pdf');
 		if (!summarai.hasKey(true, this.outputRecord.key, this.outputRecord.label as string)) return;
 		// if (!summarai.hasKey(true, outputKey, label)) return;
 
@@ -47,7 +54,6 @@ export class PdfHandler extends SummarViewContainer {
 			}
 
 			const pdfPrompt = this.plugin.settingsv2.pdf.pdfPrompt;
-			const modelName = this.plugin.settingsv2.pdf.pdfModel;
 			SummarDebug.Notice(1, file.name);
 
 			this.pushOutputPrompt(pdfPrompt);

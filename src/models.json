@@ -1,37 +1,36 @@
 {
   "model_list": {
     "webModel": {
-      "default": "gpt-4.1-mini",
+      "default": "gpt-6-luna",
       "models": {
-        "gpt-4o": "gpt-4o",
-        "gpt-4.1": "gpt-4.1",
-        "gpt-4.1-mini": "gpt-4.1-mini",
-        "gpt-5": "gpt-5",
-        "gpt-5-mini": "gpt-5-mini",
-        "gpt-5-nano": "gpt-5-nano",
-        "gpt-5.1": "gpt-5.1",
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.2-sol": "gpt-6.2-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
         "gpt-5.2": "gpt-5.2",
-        "gpt-5.2-chat-latest": "gpt-5.2-chat-latest",
-        "o1-mini": "o1-mini",
-        "o3-mini": "o3-mini",
-        "gemini-2.0-flash": "gemini-2.0-flash",
-        "gemini-2.5-flash": "gemini-2.5-flash",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview",
         "gemini-3.1-pro-preview": "gemini-3.1-pro-preview",
-        "gemini-3-flash-preview": "gemini-3-flash-preview"
+        "gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
+        "gemini-3.5-flash": "gemini-3.5-flash",
+        "gemini-3.7-flash": "gemini-3.7-flash",
+        "gemini-4-argon": "gemini-4-argon",
+        "gemini-4-carbon": "gemini-4-carbon",
+        "gemini-4-hydrogen": "gemini-4-hydrogen"
       }
     },
     "pdfModel": {
-      "default": "gpt-4o",
+      "default": "gpt-6-luna",
       "models": {
-        "gpt-4o": "gpt-4o",
-        "gpt-4.1": "gpt-4.1",
-        "gpt-4.1-mini": "gpt-4.1-mini",
-        "gpt-5": "gpt-5",
-        "gpt-5.2": "gpt-5.2",
-        "gpt-5.2-chat-latest": "gpt-5.2-chat-latest",
-        "gpt-5-mini": "gpt-5-mini",
-        "gpt-5-nano": "gpt-5-nano",
-        "gpt-5.1": "gpt-5.1"
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.2-sol": "gpt-6.2-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
+        "gpt-5.2": "gpt-5.2"
       }
     },
     "sttModel": {
@@ -46,43 +45,47 @@
       }
     },
     "transcriptSummaryModel": {
-      "default": "gpt-4.1-mini",
+      "default": "gpt-6-luna",
       "models": {
-        "gpt-4o": "gpt-4o",
-        "gpt-4.1": "gpt-4.1",
-        "gpt-4.1-mini": "gpt-4.1-mini",
-        "gpt-5": "gpt-5",
-        "gpt-5-mini": "gpt-5-mini",
-        "gpt-5-nano": "gpt-5-nano",
-        "gpt-5.1": "gpt-5.1",
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.2-sol": "gpt-6.2-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
         "gpt-5.2": "gpt-5.2",
-        "gpt-5.2-chat-latest": "gpt-5.2-chat-latest",
-        "o1-mini": "o1-mini",
-        "o3-mini": "o3-mini",
-        "gemini-2.0-flash": "gemini-2.0-flash",
-        "gemini-2.5-flash": "gemini-2.5-flash",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview",
         "gemini-3.1-pro-preview": "gemini-3.1-pro-preview",
-        "gemini-3-flash-preview": "gemini-3-flash-preview"
+        "gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
+        "gemini-3.5-flash": "gemini-3.5-flash",
+        "gemini-3.7-flash": "gemini-3.7-flash",
+        "gemini-4-argon": "gemini-4-argon",
+        "gemini-4-carbon": "gemini-4-carbon",
+        "gemini-4-hydrogen": "gemini-4-hydrogen"
       }
     },
     "customModel": {
-      "default": "gpt-4.1-mini",
+      "default": "gpt-6-luna",
       "models": {
-        "gpt-4o": "gpt-4o",
-        "gpt-4.1": "gpt-4.1",
-        "gpt-4.1-mini": "gpt-4.1-mini",
-        "gpt-5": "gpt-5",
-        "gpt-5-mini": "gpt-5-mini",
-        "gpt-5-nano": "gpt-5-nano",
-        "gpt-5.1": "gpt-5.1",
+        "gpt-6-luna": "gpt-6-luna",
+        "gpt-6.2-sol": "gpt-6.2-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
+        "gpt-5.6-sol": "gpt-5.6-sol",
+        "gpt-5.6-terra": "gpt-5.6-terra",
         "gpt-5.2": "gpt-5.2",
-        "gpt-5.2-chat-latest": "gpt-5.2-chat-latest",
-        "o1-mini": "o1-mini",
-        "o3-mini": "o3-mini",
-        "gemini-2.0-flash": "gemini-2.0-flash",
-        "gemini-2.5-flash": "gemini-2.5-flash",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "gemini-3.6-flash",
+        "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3-flash-preview": "gemini-3-flash-preview",
         "gemini-3.1-pro-preview": "gemini-3.1-pro-preview",
-        "gemini-3-flash-preview": "gemini-3-flash-preview"
+        "gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
+        "gemini-3.5-flash": "gemini-3.5-flash",
+        "gemini-3.7-flash": "gemini-3.7-flash",
+        "gemini-4-argon": "gemini-4-argon",
+        "gemini-4-carbon": "gemini-4-carbon",
+        "gemini-4-hydrogen": "gemini-4-hydrogen"
       }
     }
   }

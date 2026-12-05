@@ -51,6 +51,7 @@ jest.mock('fs', () => ({
 
 // Mock obsidian
 jest.mock('obsidian', () => ({
+    ...jest.requireActual('obsidian'),
     Platform: {
         isMacOS: true,
         isDesktopApp: true

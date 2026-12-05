@@ -10,6 +10,7 @@ import { SettingHelperConfig, ModelCategory } from "./types";
 import { SettingHelperModal } from "./settinghelper";
 import { FolderSuggest } from "./foldersuggest";
 import { CalendarSettingModal } from "./calendarsettingmodal";
+import { modelSelectionText } from "./model-selection-text";
 import { readCalendarJson } from "./googledrive-utils";
 
 export class SummarSettingsTab extends PluginSettingTab {
@@ -277,23 +278,24 @@ activateTab(tabId: string): void {
     });
 }
 
+  private renderModelOptions(selectEl: HTMLSelectElement, category: ModelCategory, selected: string): void {
+    const options = this.plugin.getAllModelKeyValues(category);
+    selectEl.innerHTML = "";
+    if (!Object.prototype.hasOwnProperty.call(options, selected)) {
+      const labels = modelSelectionText();
+      const text = selected ? `${selected} · ${labels.unavailable}` : labels.choose;
+      const option = selectEl.createEl("option", { value: selected, text });
+      option.disabled = true;
+    }
+    for (const [value, text] of Object.entries(options)) {
+      selectEl.createEl("option", { value, text });
+    }
+    selectEl.value = selected;
+  }
+
   private refreshModelDropdowns(): void {
-    for (const ref of this.modelDropdowns) {
-      const options = this.plugin.getAllModelKeyValues(ref.category);
-      const currentValue = ref.selectEl.value;
-
-      ref.selectEl.innerHTML = '';
-      for (const [key, display] of Object.entries(options)) {
-        const opt = ref.selectEl.createEl('option', { value: key, text: display });
-        if (key === currentValue) opt.selected = true;
-      }
-
-      if (!options[currentValue] && currentValue.startsWith('gemini-')) {
-        if (options['gemini-2.5-flash']) {
-          ref.selectEl.value = 'gemini-2.5-flash';
-        }
-        ref.selectEl.dispatchEvent(new Event('change'));
-      }
+    for (const { selectEl, category } of this.modelDropdowns) {
+      this.renderModelOptions(selectEl, category, selectEl.value);
     }
   }
 
@@ -345,13 +347,17 @@ activateTab(tabId: string): void {
               forceUpdateButton.setDisabled(false);
               forceUpdateButton.setCta(); // Obsidian 스타일 강조
               
-              if (!pluginUpdater.source.usesGitHubReleaseNotes) return;
-              const response = await SummarRequestUrl(this.plugin,"https://api.github.com/repos/mcgabby/summar/releases/latest", false);
-              const body = response.json.body;
-              if (body && body.length > 0) {  
-                forceUpdateButton.setTooltip('');
-                const summarTooltip = new SummarTooltip(this.plugin);
-                summarTooltip.attach(forceUpdateButton.buttonEl, body);
+              if (!pluginUpdater.source?.usesGitHubReleaseNotes) return;
+              try {
+                const response = await SummarRequestUrl(this.plugin,"https://api.github.com/repos/mcgabby/summar/releases/latest", false);
+                const body = response.json?.body;
+                if (body && body.length > 0) {
+                  forceUpdateButton.setTooltip('');
+                  const summarTooltip = new SummarTooltip(this.plugin);
+                  summarTooltip.attach(forceUpdateButton.buttonEl, body);
+                }
+              } catch (error) {
+                SummarDebug.log(1, "Unable to load Summar release notes:", error);
               }
             } else {
               // 최신: 버튼 비활성화
@@ -778,16 +784,8 @@ activateTab(tabId: string): void {
       .setName("Prompt (for Web page summary)")
       .setDesc("This prompt will guide the AI response.")
       .addDropdown(dropdown => {
-        const options = this.plugin.getAllModelKeyValues("webModel");
-        if (Object.keys(options).length === 0) {
-          options['gpt-4o'] = 'gpt-4o';
-          options['gpt-4.1'] = 'gpt-4.1';
-          options['o1-mini'] = 'o1-mini';
-          options['o3-mini'] = 'o3-mini';
-        }
+        this.renderModelOptions(dropdown.selectEl, "webModel", this.plugin.settingsv2.web.webModel);
         dropdown
-          .addOptions(options)
-          .setValue(this.plugin.settingsv2.web.webModel)
           .onChange(async (value) => {
             this.plugin.settingsv2.web.webModel = value;
             await this.plugin.settingsv2.saveSettings();
@@ -905,15 +903,8 @@ activateTab(tabId: string): void {
       .setName("Prompt (for PDF to Markdown)")
       .setDesc("This prompt will guide the AI response.")
       .addDropdown(dropdown => {
-        const options = this.plugin.getAllModelKeyValues("pdfModel");
-        if (Object.keys(options).length === 0) {
-          options['gpt-4o'] = 'gpt-4o';
-          options['gpt-4.1'] = 'gpt-4.1';
-          options['gpt-4.1-mini'] = 'gpt-4.1-mini';
-        }
+        this.renderModelOptions(dropdown.selectEl, "pdfModel", this.plugin.settingsv2.pdf.pdfModel);
         dropdown
-          .addOptions(options)
-          .setValue(String(this.plugin.settingsv2.pdf.pdfModel))
           .onChange(async (value) => {
             this.plugin.settingsv2.pdf.pdfModel = value;
             await this.plugin.settingsv2.saveSettings();
@@ -1199,16 +1190,8 @@ activateTab(tabId: string): void {
       .setName("Speech to Text Model")
       .setDesc("Select the STT model to transcribe the audio")
       .addDropdown(dropdown => {
-        const options = this.plugin.getAllModelKeyValues("sttModel");
-        if (Object.keys(options).length === 0) {
-          options['whisper-1'] = 'whisper-1';
-          options['gpt-4o-mini-transcribe'] = 'gpt-4o-mini-transcribe';
-          options['gpt-4o-transcribe'] = 'gpt-4o-transcribe';
-          options['gemini-2.0-flash'] = 'gemini-2.0-flash';
-        }
+        this.renderModelOptions(dropdown.selectEl, "sttModel", this.plugin.settingsv2.recording.sttModel);
         dropdown
-          .addOptions(options)
-          .setValue(this.plugin.settingsv2.recording.sttModel)
           .onChange(async (value) => {
             this.plugin.settingsv2.recording.sttModel = value;
             await this.plugin.settingsv2.saveSettings();
@@ -1372,17 +1355,8 @@ activateTab(tabId: string): void {
       .setName("Prompt (for summarizing recorded content))")
       .setDesc("This prompt will guide the AI response.")
       .addDropdown(dropdown => {
-        const options = this.plugin.getAllModelKeyValues("transcriptSummaryModel");
-        if (Object.keys(options).length === 0) {
-          options['gpt-4o'] = 'gpt-4o'; 
-          options['gpt-4.1'] = 'gpt-4.1';
-          options['o1-mini'] = 'o1-mini';
-          options['o3-mini'] = 'o3-mini';
-        }    
-
+        this.renderModelOptions(dropdown.selectEl, "transcriptSummaryModel", this.plugin.settingsv2.recording.transcriptSummaryModel);
         dropdown
-          .addOptions(options)
-          .setValue(this.plugin.settingsv2.recording.transcriptSummaryModel)
           .onChange(async (value) => {
             this.plugin.settingsv2.recording.transcriptSummaryModel = value;
             await this.plugin.settingsv2.saveSettings();
@@ -1620,7 +1594,7 @@ activateTab(tabId: string): void {
               text: '',
               prompt: '',
               hotkey: '',
-              model: 'gpt-4o',
+              model: this.plugin.getEffectiveModel("customModel", ""),
               appendToNote: false,
               copyToClipboard: false
             });
@@ -1640,14 +1614,6 @@ activateTab(tabId: string): void {
       return;
     }
     
-    if (!command.model || command.model.length === 0) {
-      command.model = 'gpt-4o';
-      SummarDebug.log(1,`[set gpt-4o] cmd_model_${index}: ` + command.model);
-    }
-    else {
-      SummarDebug.log(1,`cmd_model_${index}: ` + command.model);
-    }
-
     new Setting(containerEl)
       .setHeading()
       .addText((text) => {
@@ -1663,17 +1629,8 @@ activateTab(tabId: string): void {
       })
       
       .addDropdown(dropdown => {
-        const options = this.plugin.getAllModelKeyValues("customModel");
-        if (Object.keys(options).length === 0) {
-          options['gpt-4o'] = 'gpt-4o';
-          options['gpt-4.1'] = 'gpt-4.1';
-          options['o1-mini'] = 'o1-mini';
-          options['o3-mini'] = 'o3-mini';
-        }    
-
+        this.renderModelOptions(dropdown.selectEl, "customModel", command.model);
         dropdown
-          .addOptions(options)
-          .setValue(command.model)
           .onChange(async (value) => {
             command.model = value;
             await this.plugin.settingsv2.saveSettings();

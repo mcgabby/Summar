@@ -2,6 +2,8 @@
   "_meta": {
     "asOf": "2026-11-24",
     "currency": "USD",
+    "geminiGatewayEstimatesAsOf": "2026-12-03",
+    "geminiGatewayEstimatesBasis": "Google Gemini Developer API public standard rates, not gateway billing. Public Gemini 3.5 Flash and 3.7 Flash IDs use successor rates.",
     "basis": "Standard paid API rates per 1000 uncached tokens, or per minute for OpenAI transcription. OpenAI text rates use short context where tiers apply.",
     "sources": [
       "https://developers.openai.com/api/docs/pricing",
@@ -72,12 +74,14 @@
     "gpt-4o-mini-transcribe": { "inputPerMinute": 0.003 }
   },
   "gemini": {
-    "gemini-4-carbon": { "inputPerK": 0.002, "outputPerK": 0.010, "audioPerK": 0.002 },
-    "gemini-4-argon": { "inputPerK": 0.002, "outputPerK": 0.010, "audioPerK": 0.002 },
+    "gemini-4-carbon": { "inputPerK": 0.004, "outputPerK": 0.02, "audioPerK": 0.004 },
+    "gemini-4-argon": { "inputPerK": 0.004, "outputPerK": 0.02, "audioPerK": 0.004 },
     "gemini-4-neon": { "inputPerK": 0.003, "outputPerK": 0.015, "audioPerK": 0.003 },
     "gemini-4-hydrogen": { "inputPerK": 0.0015, "outputPerK": 0.0075, "audioPerK": 0.0015 },
     "gemini-3.8-flash": { "inputPerK": 0.00075, "outputPerK": 0.00375, "audioPerK": 0.00075 },
+    "gemini-3.7-flash": { "inputPerK": 0.00075, "outputPerK": 0.00375, "audioPerK": 0.00075 },
     "gemini-3.6-flash": { "inputPerK": 0.00075, "outputPerK": 0.00375, "audioPerK": 0.00075 },
+    "gemini-3.5-flash": { "inputPerK": 0.00075, "outputPerK": 0.00375, "audioPerK": 0.00075 },
     "gemini-3.5-flash-lite": { "inputPerK": 0.0003, "outputPerK": 0.0025, "audioPerK": 0.0003 },
     "gemini-3.1-flash-lite": { "inputPerK": 0.00025, "outputPerK": 0.0015, "audioPerK": 0.0005 },
     "gemini-3.1-pro-preview": {

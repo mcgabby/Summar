@@ -2,6 +2,10 @@ import { App, Plugin, Setting, Platform, Menu, TFile, TFolder, Modal, normalizeP
 import { PluginSettings, ModelCategory, ModelInfo, ModelData, PromptData, LangPromptData, DefaultPrompts } from "./types";  
 import { SummarDebug, extractDomain, parseHotkey } from "./globals";
 import { PluginSettingsV2 } from "./pluginsettingsv2";
+import bundledModels from "./models.json";
+import { defaultTextModel, isModelCatalog, migrateTextModels } from "./model-selection";
+import { initializeSettings } from "./settings-startup";
+import { filterGeminiGatewayModels } from "./gemini-model-filter";
 import { PluginUpdater } from "./pluginupdater";
 import { SummarView } from "./view/SummarView"
 import { SummarSettingsTab } from "./summarsettingtab";
@@ -122,23 +126,7 @@ export default class SummarPlugin extends Plugin {
 
   SLACK_UPLOAD_TO_CANVAS = false;
 
-  modelsJson: any = {}; // models.json
-  
-  modelsByCategory: Record<ModelCategory, ModelInfo> = {
-        webModel: {},
-        pdfModel: {},
-        sttModel: {},
-        transcriptSummaryModel: {},
-        customModel: {}
-  };
-
-  defaultModelsByCategory: Record<ModelCategory, string> = {
-    webModel: 'gpt-4.1-mini',
-    pdfModel: 'gpt-4.1-mini',
-    sttModel: 'whisper-1',
-    transcriptSummaryModel: 'gpt-4.1-mini',
-    customModel: 'gpt-4.1-mini'
-  };
+  modelsJson: ModelData = bundledModels;
 
   defaultPrompts: DefaultPrompts = {
     webPrompt: "",
@@ -151,7 +139,6 @@ export default class SummarPlugin extends Plugin {
   dbManager: IndexedDBManager;
   modelPricing: any = {};
   
-  private _needsSave: boolean = false; // 마이그레이션 후 저장 필요 여부
 
   // 로딩 표시기 표시
   private showLoadingNotice(message: string): any {
@@ -319,13 +306,6 @@ export default class SummarPlugin extends Plugin {
 
       // 완료 메시지 표시 후 로딩 표시기 숨기기
       loadingNotice.setMessage("Summar plugin loaded successfully!");
-      
-      // 마이그레이션이 필요했다면 설정 저장
-      if (this._needsSave) {
-        await this.saveSettingsToFile();
-        this._needsSave = false;
-        SummarDebug.log(1, "Settings saved after migration");
-      }
       
       setTimeout(() => {
         this.hideLoadingNotice(loadingNotice);
@@ -625,8 +605,6 @@ export default class SummarPlugin extends Plugin {
       
       const cmdId = `custom-command-${i + 1}`;
       const cmdText = cmd.text;
-      const cmdModel = cmd.model || 'gpt-4o';
-      const cmdPrompt = cmd.prompt;
       const cmdHotkey = cmd.hotkey;
 
       const hotKey = parseHotkey(cmdHotkey);
@@ -695,8 +673,6 @@ export default class SummarPlugin extends Plugin {
         
         const cmdId = `custom-command-${i + 1}`;
         const cmdText = cmd.text;
-        const cmdModel = cmd.model || 'gpt-4o';
-        const cmdPrompt = cmd.prompt;
 
         if (cmdText && cmdText.length > 0) {
           menu.addItem((item) => {
@@ -924,375 +900,185 @@ export default class SummarPlugin extends Plugin {
 
 
   async loadSettingsFromFile(): Promise<void> {
-    // 필수 파일들을 먼저 로딩 (의존성 순서 보장)
-    try {
-      await this.loadModelsFromFile();
-      await this.loadPromptsFromFile();
-      await this.loadModelPricingFromFile();
-    } catch (error) {
-      SummarDebug.error(1, "Error loading essential files:", error);
-      // 필수 파일 로딩 실패 시에도 기본 설정으로 계속 진행
-    }
+    const catalogLoaded = await this.loadModelsFromFile();
+    await this.loadPromptsFromFile();
+    await this.loadModelPricingFromFile();
 
-    let defaultSettings = this.settings;
-
-    // V1 설정 파일 존재 여부 확인 및 V2로 마이그레이션
-    if (await this.app.vault.adapter.exists(this.PLUGIN_SETTINGS)) {
-      SummarDebug.log(1, "V1 Settings file exists, starting migration process:", this.PLUGIN_SETTINGS);
-      
-      try {
-        const rawData = await this.app.vault.adapter.read(this.PLUGIN_SETTINGS);
-        SummarDebug.log(2, `Raw settings data length: ${rawData.length} characters`);
-        
-        const settings = Object.assign({}, defaultSettings, JSON.parse(rawData)) as PluginSettings;
-        SummarDebug.log(2, `Loaded settingsSchemaVersion: "${settings.settingsSchemaVersion}"`);
-        
-        const domain = extractDomain(settings.confluenceDomain);
-        if (domain) {
-          settings.confluenceDomain = domain;
-        } else {
-          settings.confluenceDomain = "";
-        }
-        
-        // 스키마 버전 비교 - 더 안전한 방식으로 개선
-        const currentSchemaVersion = this.PLUGIN_SETTINGS_SCHEMA_VERSION;
-        const savedSchemaVersion = settings.settingsSchemaVersion || '';
-        
-        SummarDebug.log(1, `Schema version comparison: current="${currentSchemaVersion}", saved="${savedSchemaVersion}"`);
-        
-        let needsMigration = false;
-        
-        // 1. 빈 문자열인 경우 (1.0.0 이전 버전)
-        if (savedSchemaVersion === '') {
-          SummarDebug.log(1, "Empty schema version detected - migration needed");
-          needsMigration = true;
-        }
-        // 2. semver 비교 전 유효성 검사
-        else {
-          try {
-            // semver.valid()로 유효한 버전인지 먼저 확인
-            if (!semver.valid(savedSchemaVersion)) {
-              SummarDebug.log(1, `Invalid saved schema version: "${savedSchemaVersion}" - treating as migration needed`);
-              needsMigration = true;
-            } else if (!semver.valid(currentSchemaVersion)) {
-              SummarDebug.error(1, `Invalid current schema version: "${currentSchemaVersion}" - skipping migration`);
-              needsMigration = false;
-            } else {
-              // 둘 다 유효한 버전인 경우에만 비교
-              needsMigration = semver.gt(currentSchemaVersion, savedSchemaVersion);
-              SummarDebug.log(1, `Schema version comparison result: needsMigration=${needsMigration}`);
-            }
-          } catch (semverError) {
-            SummarDebug.error(1, `Semver comparison error: ${semverError}. Saved: "${savedSchemaVersion}", Current: "${currentSchemaVersion}"`);
-            // semver 에러 발생 시 안전하게 문자열 비교로 fallback
-            needsMigration = savedSchemaVersion !== currentSchemaVersion;
-          }
-        }
-        
-        if (needsMigration) {
-          SummarDebug.log(1, `Performing V1 settings migration from "${savedSchemaVersion}" to "${currentSchemaVersion}"`);
-          
-          if (savedSchemaVersion === '') {
-            // 1.0.0 이전 버전의 설정 파일을 읽는 경우, 필요한 변환 작업을 수행합니다.
-            settings.saveTranscriptAndRefineToNewNote = settings.recordingResultNewNote;
-            settings.sttModel = settings.transcriptSTT;
-            settings.sttPrompt = settings.transcribingPrompt;
-            settings.transcriptSummaryModel = settings.transcriptModel;
-            settings.transcriptSummaryPrompt = settings.recordingPrompt;
-            settings.refineSummaryPrompt = settings.refiningPrompt;
-          }
-          
-          // 이전 버전의 설정들을 정리
-          settings.recordingResultNewNote = false; // 이전 버전의 설정을 제거합니다.
-          settings.transcriptSTT = ""; // 이전 버전의 설정을 제거합니다.
-          settings.transcribingPrompt = ""; // 이전 버전의 설정을 제거합니다.
-          settings.transcriptModel = ""; // 이전 버전의 설정을 제거합니다.
-          settings.recordingPrompt = ""; // 이전 버전의 설정을 제거합니다.
-          settings.refiningPrompt = ""; // 이전 버전의 설정을 제거합니다.
-          settings.systemPrompt = ""; // 이전 버전의 설정을 제거합니다.
-          settings.userPrompt = ""; // 이전 버전의 설정을 제거합니다. 
-          settings.confluenceBaseUrl = ""; // 이전 버전의 설정을 제거합니다.
-          settings.autoRecording = false; // 이전 버전의 설정을 제거합니다.
-          settings.resultNewNote = false; // 이전 버전의 설정을 제거합니다.
-          settings.transcriptEndpoint = ""; // 이전 버전의 설정을 제거합니다.
-          settings.calendar_zoom_only = false; // 이전 버전의 설정을 제거합니다.
-  
-          settings.settingsSchemaVersion = currentSchemaVersion;
-          
-          SummarDebug.log(1, `V1 settings migration completed. New schema version: ${settings.settingsSchemaVersion}`);
-          // 마이그레이션 완료 후 저장은 onload가 완료된 후에 수행하도록 플래그 설정
-          this._needsSave = true;
-        } else {
-          SummarDebug.log(1, "No V1 settings migration needed - versions match");
-        }
-        
-        // V1 설정 마이그레이션 완료 후 V2로 마이그레이션
-        SummarDebug.log(1, "Starting migration from V1 to V2");
-        await this.settingsv2.migrateFromV1(settings, this.defaultPrompts);
-        
-        // 마이그레이션된 V2 설정 저장
-        await this.settingsv2.saveSettings();
-        // settingsv2는 이미 Manager의 내부 설정 객체 참조
-        
-        // V2 마이그레이션 성공 후 V1 설정 파일을 백업 파일로 이름 변경
+    await initializeSettings(
+      this.settingsv2,
+      () => this.loadLegacySettings(),
+      () => this.prepareSettings(catalogLoaded),
+      async () => {
         try {
-          const oldSettingsPath = normalizePath(this.PLUGIN_DIR + "/data-v1.json");
-          await this.app.vault.adapter.rename(this.PLUGIN_SETTINGS, oldSettingsPath);
-          SummarDebug.log(1, `V1 settings file renamed from data.json to data-v1.json`);
-        } catch (renameError) {
-          SummarDebug.error(1, "Failed to rename V1 settings file to data-v1.json:", renameError);
-          // 파일 이름 변경 실패는 치명적이지 않으므로 계속 진행
+          await this.app.vault.adapter.rename(this.PLUGIN_SETTINGS, normalizePath(this.PLUGIN_DIR + "/data-v1.json"));
+        } catch (error) {
+          SummarDebug.error(1, "Failed to back up V1 settings:", error);
         }
-        
-        SummarDebug.log(1, "Migration from V1 to V2 completed and saved");
-        
-        // return settings;
-        return;
-      } catch (error) {
-        SummarDebug.error(1, "Error reading V1 settings file or during migration:", error);
-        // 에러 발생 시 V2 설정 기본값 로드
-        await this.settingsv2.loadSettings(); // 기본값으로 초기화
-        
-        // 기본값 설정 (에러 발생 시에도 완전한 초기화)
-        let needsSave = false;
-        
-        // 모델 기본값 설정
-        if (!this.settingsv2.web.webModel) {
-          this.settingsv2.web.webModel = this.getDefaultModel('webModel');
-          needsSave = true;
-          SummarDebug.log(1, `Set default webModel: ${this.settingsv2.web.webModel}`);
-        }
-        if (!this.settingsv2.pdf.pdfModel) {
-          this.settingsv2.pdf.pdfModel = this.getDefaultModel('pdfModel');
-          needsSave = true;
-          SummarDebug.log(1, `Set default pdfModel: ${this.settingsv2.pdf.pdfModel}`);
-        }
-        if (!this.settingsv2.recording.sttModel) {
-          this.settingsv2.recording.sttModel = this.getDefaultModel('sttModel');
-          needsSave = true;
-          SummarDebug.log(1, `Set default sttModel: ${this.settingsv2.recording.sttModel}`);
-        }
-        if (!this.settingsv2.recording.transcriptSummaryModel) {
-          this.settingsv2.recording.transcriptSummaryModel = this.getDefaultModel('transcriptSummaryModel');
-          needsSave = true;
-          SummarDebug.log(1, `Set default transcriptSummaryModel: ${this.settingsv2.recording.transcriptSummaryModel}`);
-        }
-        
-        // 프롬프트 기본값 설정
-        if (!this.settingsv2.web.webPrompt) {
-          this.settingsv2.web.webPrompt = this.defaultPrompts.webPrompt;
-          needsSave = true;
-          SummarDebug.log(1, `Set default webPrompt: ${this.settingsv2.web.webPrompt.length > 50 ? this.settingsv2.web.webPrompt.substring(0, 50) + '...' : this.settingsv2.web.webPrompt}`);
-        }
-        if (!this.settingsv2.pdf.pdfPrompt) {
-          this.settingsv2.pdf.pdfPrompt = this.defaultPrompts.pdfPrompt;
-          needsSave = true;
-          SummarDebug.log(1, `Set default pdfPrompt: ${this.settingsv2.pdf.pdfPrompt.length > 50 ? this.settingsv2.pdf.pdfPrompt.substring(0, 50) + '...' : this.settingsv2.pdf.pdfPrompt}`);
-        }
-        if (!this.settingsv2.recording.transcriptSummaryPrompt) {
-          this.settingsv2.recording.transcriptSummaryPrompt = this.defaultPrompts.transcriptSummaryPrompt;
-          needsSave = true;
-          SummarDebug.log(1, `Set default transcriptSummaryPrompt: ${this.settingsv2.recording.transcriptSummaryPrompt.length > 50 ? this.settingsv2.recording.transcriptSummaryPrompt.substring(0, 50) + '...' : this.settingsv2.recording.transcriptSummaryPrompt}`);
-        }
-        if (!this.settingsv2.recording.refineSummaryPrompt) {
-          this.settingsv2.recording.refineSummaryPrompt = this.defaultPrompts.refineSummaryPrompt;
-          needsSave = true;
-          SummarDebug.log(1, `Set default refineSummaryPrompt: ${this.settingsv2.recording.refineSummaryPrompt.length > 50 ? this.settingsv2.recording.refineSummaryPrompt.substring(0, 50) + '...' : this.settingsv2.recording.refineSummaryPrompt}`);
-        }
-        
-        // defaultPrompts.sttPrompt의 값이 settingsv2.recording.sttPrompt에 없을 경우 추가
-        for (const [modelKey, defaultPrompt] of Object.entries(this.defaultPrompts.sttPrompt)) {
-          if (!this.settingsv2.recording.sttPrompt[modelKey] || this.settingsv2.recording.sttPrompt[modelKey].trim() === "") {
-            this.settingsv2.recording.sttPrompt[modelKey] = defaultPrompt;
-            needsSave = true;
-            SummarDebug.log(1, `Added missing sttPrompt for ${modelKey}: ${defaultPrompt.length > 50 ? defaultPrompt.substring(0, 50) + '...' : defaultPrompt}`);
-          }
-        }
-        
-        if (needsSave) {
-          await this.settingsv2.saveSettings();
-          SummarDebug.log(1, "Saved settings after setting default values on error recovery");
-        }
-        // return defaultSettings;
-        return;
       }
+    );
+    this.settingsv2.validateSync();
+  }
+
+  private async loadLegacySettings(): Promise<boolean> {
+    if (!await this.app.vault.adapter.exists(this.PLUGIN_SETTINGS)) return false;
+    const rawData = await this.app.vault.adapter.read(this.PLUGIN_SETTINGS);
+    SummarDebug.log(2, `Raw settings data length: ${rawData.length} characters`);
+
+    const settings = Object.assign({}, this.settings, JSON.parse(rawData)) as PluginSettings;
+    SummarDebug.log(2, `Loaded settingsSchemaVersion: "${settings.settingsSchemaVersion}"`);
+
+    const domain = extractDomain(settings.confluenceDomain);
+    if (domain) {
+      settings.confluenceDomain = domain;
     } else {
-      // V1 설정 파일이 없으면 V2 설정 로드 시도
-      SummarDebug.log(1, "V1 Settings file does not exist, loading V2 settings");
-      await this.settingsv2.loadSettings(); // V2 설정 로드
-      
-      // 기본값 설정 (처음 설치 시 또는 비어있는 경우)
-      let needsSave = false;
-      
-      // 모델 기본값 설정
-      if (!this.settingsv2.web.webModel) {
-        this.settingsv2.web.webModel = this.getDefaultModel('webModel');
-        needsSave = true;
-        SummarDebug.log(1, `Set default webModel: ${this.settingsv2.web.webModel}`);
-      }
-      if (!this.settingsv2.pdf.pdfModel) {
-        this.settingsv2.pdf.pdfModel = this.getDefaultModel('pdfModel');
-        needsSave = true;
-        SummarDebug.log(1, `Set default pdfModel: ${this.settingsv2.pdf.pdfModel}`);
-      }
-      if (!this.settingsv2.recording.sttModel) {
-        this.settingsv2.recording.sttModel = this.getDefaultModel('sttModel');
-        needsSave = true;
-        SummarDebug.log(1, `Set default sttModel: ${this.settingsv2.recording.sttModel}`);
-      }
-      if (!this.settingsv2.recording.transcriptSummaryModel) {
-        this.settingsv2.recording.transcriptSummaryModel = this.getDefaultModel('transcriptSummaryModel');
-        needsSave = true;
-        SummarDebug.log(1, `Set default transcriptSummaryModel: ${this.settingsv2.recording.transcriptSummaryModel}`);
-      }
-      
-      // 프롬프트 기본값 설정
-      if (!this.settingsv2.web.webPrompt) {
-        this.settingsv2.web.webPrompt = this.defaultPrompts.webPrompt;
-        needsSave = true;
-        SummarDebug.log(1, `Set default webPrompt: ${this.settingsv2.web.webPrompt.length > 50 ? this.settingsv2.web.webPrompt.substring(0, 50) + '...' : this.settingsv2.web.webPrompt}`);
-      }
-      if (!this.settingsv2.pdf.pdfPrompt) {
-        this.settingsv2.pdf.pdfPrompt = this.defaultPrompts.pdfPrompt;
-        needsSave = true;
-        SummarDebug.log(1, `Set default pdfPrompt: ${this.settingsv2.pdf.pdfPrompt.length > 50 ? this.settingsv2.pdf.pdfPrompt.substring(0, 50) + '...' : this.settingsv2.pdf.pdfPrompt}`);
-      }
-      if (!this.settingsv2.recording.transcriptSummaryPrompt) {
-        this.settingsv2.recording.transcriptSummaryPrompt = this.defaultPrompts.transcriptSummaryPrompt;
-        needsSave = true;
-        SummarDebug.log(1, `Set default transcriptSummaryPrompt: ${this.settingsv2.recording.transcriptSummaryPrompt.length > 50 ? this.settingsv2.recording.transcriptSummaryPrompt.substring(0, 50) + '...' : this.settingsv2.recording.transcriptSummaryPrompt}`);
-      }
-      if (!this.settingsv2.recording.refineSummaryPrompt) {
-        this.settingsv2.recording.refineSummaryPrompt = this.defaultPrompts.refineSummaryPrompt;
-        needsSave = true;
-        SummarDebug.log(1, `Set default refineSummaryPrompt: ${this.settingsv2.recording.refineSummaryPrompt.length > 50 ? this.settingsv2.recording.refineSummaryPrompt.substring(0, 50) + '...' : this.settingsv2.recording.refineSummaryPrompt}`);
-      }
-      
-      // defaultPrompts.sttPrompt의 값이 settingsv2.recording.sttPrompt에 없을 경우 추가
-      for (const [modelKey, defaultPrompt] of Object.entries(this.defaultPrompts.sttPrompt)) {
-        if (!this.settingsv2.recording.sttPrompt[modelKey] || this.settingsv2.recording.sttPrompt[modelKey].trim() === "") {
-          this.settingsv2.recording.sttPrompt[modelKey] = defaultPrompt;
-          needsSave = true;
-          SummarDebug.log(1, `Added missing sttPrompt for ${modelKey}: ${defaultPrompt.length > 50 ? defaultPrompt.substring(0, 50) + '...' : defaultPrompt}`);
-        }
-      }
-      
-      if (needsSave) {
-        await this.settingsv2.saveSettings();
-        SummarDebug.log(1, "Saved settings after setting default values");
-      }
-      
-      // 설정 동기화 상태 검증
-      this.settingsv2.validateSync();
+      settings.confluenceDomain = "";
     }
-    
-    // return defaultSettings;
+
+    // 스키마 버전 비교 - 더 안전한 방식으로 개선
+    const currentSchemaVersion = this.PLUGIN_SETTINGS_SCHEMA_VERSION;
+    const savedSchemaVersion = settings.settingsSchemaVersion || '';
+
+    SummarDebug.log(1, `Schema version comparison: current="${currentSchemaVersion}", saved="${savedSchemaVersion}"`);
+
+    let needsMigration = false;
+
+    // 1. 빈 문자열인 경우 (1.0.0 이전 버전)
+    if (savedSchemaVersion === '') {
+      SummarDebug.log(1, "Empty schema version detected - migration needed");
+      needsMigration = true;
+    }
+    // 2. semver 비교 전 유효성 검사
+    else {
+      try {
+        // semver.valid()로 유효한 버전인지 먼저 확인
+        if (!semver.valid(savedSchemaVersion)) {
+          SummarDebug.log(1, `Invalid saved schema version: "${savedSchemaVersion}" - treating as migration needed`);
+          needsMigration = true;
+        } else if (!semver.valid(currentSchemaVersion)) {
+          SummarDebug.error(1, `Invalid current schema version: "${currentSchemaVersion}" - skipping migration`);
+          needsMigration = false;
+        } else {
+          // 둘 다 유효한 버전인 경우에만 비교
+          needsMigration = semver.gt(currentSchemaVersion, savedSchemaVersion);
+          SummarDebug.log(1, `Schema version comparison result: needsMigration=${needsMigration}`);
+        }
+      } catch (semverError) {
+        SummarDebug.error(1, `Semver comparison error: ${semverError}. Saved: "${savedSchemaVersion}", Current: "${currentSchemaVersion}"`);
+        // semver 에러 발생 시 안전하게 문자열 비교로 fallback
+        needsMigration = savedSchemaVersion !== currentSchemaVersion;
+      }
+    }
+
+    if (needsMigration) {
+      SummarDebug.log(1, `Performing V1 settings migration from "${savedSchemaVersion}" to "${currentSchemaVersion}"`);
+
+      if (savedSchemaVersion === '') {
+        // 1.0.0 이전 버전의 설정 파일을 읽는 경우, 필요한 변환 작업을 수행합니다.
+        settings.saveTranscriptAndRefineToNewNote = settings.recordingResultNewNote;
+        settings.sttModel = settings.transcriptSTT;
+        settings.sttPrompt = settings.transcribingPrompt;
+        settings.transcriptSummaryModel = settings.transcriptModel;
+        settings.transcriptSummaryPrompt = settings.recordingPrompt;
+        settings.refineSummaryPrompt = settings.refiningPrompt;
+      }
+
+      // 이전 버전의 설정들을 정리
+      settings.recordingResultNewNote = false; // 이전 버전의 설정을 제거합니다.
+      settings.transcriptSTT = ""; // 이전 버전의 설정을 제거합니다.
+      settings.transcribingPrompt = ""; // 이전 버전의 설정을 제거합니다.
+      settings.transcriptModel = ""; // 이전 버전의 설정을 제거합니다.
+      settings.recordingPrompt = ""; // 이전 버전의 설정을 제거합니다.
+      settings.refiningPrompt = ""; // 이전 버전의 설정을 제거합니다.
+      settings.systemPrompt = ""; // 이전 버전의 설정을 제거합니다.
+      settings.userPrompt = ""; // 이전 버전의 설정을 제거합니다.
+      settings.confluenceBaseUrl = ""; // 이전 버전의 설정을 제거합니다.
+      settings.autoRecording = false; // 이전 버전의 설정을 제거합니다.
+      settings.resultNewNote = false; // 이전 버전의 설정을 제거합니다.
+      settings.transcriptEndpoint = ""; // 이전 버전의 설정을 제거합니다.
+      settings.calendar_zoom_only = false; // 이전 버전의 설정을 제거합니다.
+
+      settings.settingsSchemaVersion = currentSchemaVersion;
+
+      SummarDebug.log(1, `V1 settings migration completed. New schema version: ${settings.settingsSchemaVersion}`);
+    } else {
+      SummarDebug.log(1, "No V1 settings migration needed - versions match");
+    }
+
+    // V1 설정 마이그레이션 완료 후 V2로 마이그레이션
+    SummarDebug.log(1, "Starting migration from V1 to V2");
+    await this.settingsv2.migrateFromV1(settings, this.defaultPrompts);
+
+    return true;
+  }
+
+  private prepareSettings(catalogLoaded: boolean): boolean {
+    const { web, pdf, recording } = this.settingsv2;
+    let changed = catalogLoaded && migrateTextModels(this.settingsv2, this.modelsJson);
+    const fill = (current: string | undefined, fallback: string, set: (value: string) => void) => {
+      if (!current && fallback) {
+        set(fallback);
+        changed = true;
+      }
+    };
+
+    fill(web.webModel, this.getEffectiveModel("webModel", ""), (value) => web.webModel = value);
+    fill(pdf.pdfModel, this.getEffectiveModel("pdfModel", ""), (value) => pdf.pdfModel = value);
+    fill(recording.transcriptSummaryModel, this.getEffectiveModel("transcriptSummaryModel", ""),
+      (value) => recording.transcriptSummaryModel = value);
+    fill(recording.sttModel, this.getDefaultModel("sttModel"), (value) => recording.sttModel = value);
+    fill(web.webPrompt, this.defaultPrompts.webPrompt, (value) => web.webPrompt = value);
+    fill(pdf.pdfPrompt, this.defaultPrompts.pdfPrompt, (value) => pdf.pdfPrompt = value);
+    fill(recording.transcriptSummaryPrompt, this.defaultPrompts.transcriptSummaryPrompt,
+      (value) => recording.transcriptSummaryPrompt = value);
+    fill(recording.refineSummaryPrompt, this.defaultPrompts.refineSummaryPrompt,
+      (value) => recording.refineSummaryPrompt = value);
+    for (const [id, prompt] of Object.entries(this.defaultPrompts.sttPrompt)) {
+      fill(recording.sttPrompt[id]?.trim(), prompt, (value) => recording.sttPrompt[id] = value);
+    }
+    return changed;
   }
 
   async saveSettingsToFile(): Promise<void> {
     await this.settingsv2.saveSettings();
   }
 
-  async loadModelsFromFile(): Promise<void> {
-    if (await this.app.vault.adapter.exists(this.PLUGIN_MODELS)) {
-      SummarDebug.log(1, "Models file exists:", this.PLUGIN_MODELS);
-    } else {
-      SummarDebug.log(1, "Models file does not exist:", this.PLUGIN_MODELS);
-      return; // 파일이 없으면 기본값 사용
-    }
-
+  async loadModelsFromFile(): Promise<boolean> {
     try {
-      SummarDebug.log(1, "Reading models from models.json");
-      const modelDataJson = await this.app.vault.adapter.read(this.PLUGIN_MODELS);
-      const modelData = JSON.parse(modelDataJson) as ModelData;
-      this.modelsJson = modelData; // 파싱된 객체를 저장
-      SummarDebug.log(3, `loadModelsFromFile()\n${JSON.stringify(this.modelsJson)}`);
-
-      if (modelData.model_list) {
-        const categories: ModelCategory[] = ['webModel', 'pdfModel', 'sttModel', 'transcriptSummaryModel', 'customModel'];
-
-        for (const category of categories) {
-          if (modelData.model_list[category]) {
-            const modelsList = modelData.model_list[category].models;
-            if (modelsList && typeof modelsList === 'object') {
-              this.modelsByCategory[category] = modelsList as ModelInfo;
-            }              
-            if (modelData.model_list[category].default) {
-              this.defaultModelsByCategory[category] = modelData.model_list[category].default;
-            }
-            SummarDebug.log(1, `${category} loaded:`, Object.keys(this.modelsByCategory[category]).length, `(default: ${this.defaultModelsByCategory[category]})`);
-          }
-        }
-
-        // 기본 모델은 settings가 비어있을 때만 설정 (사용자 설정 덮어쓰기 방지)
-        if (!this.settings.webModel) {
-          this.settings.webModel = this.getDefaultModel('webModel');
-        }
-        if (!this.settings.pdfModel) {
-          this.settings.pdfModel = this.getDefaultModel('pdfModel');
-        }
-        if (!this.settings.sttModel) {
-          this.settings.sttModel = this.getDefaultModel('sttModel');
-        }
-        if (!this.settings.transcriptSummaryModel) {
-          this.settings.transcriptSummaryModel = this.getDefaultModel('transcriptSummaryModel');
-        }
-        if (!this.settings.customModel) {
-          this.settings.customModel = this.getDefaultModel('customModel');
-        }
-
-        // V2 설정에도 기본 모델 설정 (비어있을 때만)
-        if (!this.settingsv2.web.webModel) {
-          this.settingsv2.web.webModel = this.getDefaultModel('webModel');
-        }
-        if (!this.settingsv2.pdf.pdfModel) {
-          this.settingsv2.pdf.pdfModel = this.getDefaultModel('pdfModel');
-        }
-        if (!this.settingsv2.recording.sttModel) {
-          this.settingsv2.recording.sttModel = this.getDefaultModel('sttModel');
-        }
-        if (!this.settingsv2.recording.transcriptSummaryModel) {
-          this.settingsv2.recording.transcriptSummaryModel = this.getDefaultModel('transcriptSummaryModel');
-        }
-      }
+      if (!await this.app.vault.adapter.exists(this.PLUGIN_MODELS)) return false;
+      const data: unknown = JSON.parse(await this.app.vault.adapter.read(this.PLUGIN_MODELS));
+      if (!isModelCatalog(data)) throw new Error("Invalid Summar model catalog");
+      this.modelsJson = data;
+      return true;
     } catch (error) {
       SummarDebug.error(1, "Error reading models file:", error);
-      // 에러 시에도 기본값은 사용 가능하도록 유지
+      return false;
     }
   }
 
   getDefaultModel(category: ModelCategory): string {
-    return this.defaultModelsByCategory[category];
+    return this.modelsJson.model_list[category].default;
+  }
+
+  getEffectiveModel(category: ModelCategory, selected: string): string {
+    return selected || defaultTextModel(this.modelsJson, category, this.settingsv2.common);
   }
 
   getModelsByCategory(category: ModelCategory): ModelInfo {
-    return this.modelsByCategory[category] || {};
+    return this.modelsJson.model_list[category].models;
   }
 
   getModelValueByKey(category: ModelCategory, key: string): string | undefined {
-      const models = this.modelsByCategory[category] || {};
-      return models[key];
-  }  
-  
+    return this.getModelsByCategory(category)[key];
+  }
+
   getModelKeysByCategory(category: ModelCategory): string[] {
-    return Object.keys(this.modelsByCategory[category] || {});
+    return Object.keys(this.getModelsByCategory(category));
   }
 
   getAllModelKeyValues(category: ModelCategory): Record<string, string> {
-    const models = this.modelsByCategory[category] || {};
-    const result = { ...models };
-
+    const models = this.getModelsByCategory(category);
     const endpoint = this.settingsv2.common.geminiApiEndpoint?.trim();
-    if (endpoint) {
-      const ALLOWED_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro'];
-      for (const key of Object.keys(result)) {
-        if (key.startsWith('gemini-') && !ALLOWED_GEMINI_MODELS.includes(key)) {
-          delete result[key];
-        }
-      }
-    }
-
-    return result;
+    return endpoint ? filterGeminiGatewayModels(category, models) : { ...models };
   }
 
   async loadPromptsFromFile(): Promise<void> {
@@ -1340,30 +1126,6 @@ export default class SummarPlugin extends Plugin {
           this.settings.refineSummaryPrompt = this.defaultPrompts.refineSummaryPrompt;
         }
 
-        // V2 설정에도 기본 프롬프트 설정 (비어있을 때만)
-        if (!this.settingsv2.web.webPrompt) {
-          this.settingsv2.web.webPrompt = this.defaultPrompts.webPrompt;
-        }
-        if (!this.settingsv2.pdf.pdfPrompt) {
-          this.settingsv2.pdf.pdfPrompt = this.defaultPrompts.pdfPrompt;
-        }
-        
-        // V2 sttPrompt 초기화 - 각 모델별로 기본값 설정
-        // 필드가 없거나 비어있는 경우 모두 기본값으로 설정
-        for (const [modelKey, defaultPrompt] of Object.entries(this.defaultPrompts.sttPrompt)) {
-          if (!this.settingsv2.recording.sttPrompt[modelKey] || this.settingsv2.recording.sttPrompt[modelKey].trim() === "") {
-            this.settingsv2.recording.sttPrompt[modelKey] = defaultPrompt;
-            SummarDebug.log(1, `Set default sttPrompt for ${modelKey}: ${defaultPrompt.length > 50 ? defaultPrompt.substring(0, 50) + '...' : defaultPrompt}`);
-          }
-        }
-        
-        if (!this.settingsv2.recording.transcriptSummaryPrompt) {
-          this.settingsv2.recording.transcriptSummaryPrompt = this.defaultPrompts.transcriptSummaryPrompt;
-        }
-        if (!this.settingsv2.recording.refineSummaryPrompt) {
-          this.settingsv2.recording.refineSummaryPrompt = this.defaultPrompts.refineSummaryPrompt;
-        }
-        
         SummarDebug.log(1, "Prompts loaded successfully");
       } else {
         SummarDebug.error(1, "default_prompts or ko language not found in prompts.json");

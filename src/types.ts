@@ -68,17 +68,17 @@ export interface ModelInfo {
     [key: string]: string;
 }
 
-// interface CategoryModelInfo {
-//     default: string;
-//     models: ModelInfo;
-// }
+interface CategoryModelInfo {
+    default: string;
+    models: ModelInfo;
+}
 
 export interface ModelList {
-    webModel: ModelInfo;
-    pdfModel: ModelInfo;
-    sttModel: ModelInfo;
-    transcriptSummaryModel: ModelInfo;
-    customModel: ModelInfo;
+    webModel: CategoryModelInfo;
+    pdfModel: CategoryModelInfo;
+    sttModel: CategoryModelInfo;
+    transcriptSummaryModel: CategoryModelInfo;
+    customModel: CategoryModelInfo;
 }
 
 export interface ModelData {

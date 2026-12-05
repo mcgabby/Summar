@@ -1,6 +1,7 @@
 import { setIcon, TFile } from 'obsidian';
 import { ISummarViewContext, OutputHeaderHiddenButtonsState } from './SummarViewTypes';
 import { SummarMenuUtils } from './SummarMenuUtils';
+import { modelSelectionText } from '../model-selection-text';
 
 export type HeaderButtonsSet = {
   uploadWiki: HTMLElement;
@@ -152,21 +153,10 @@ export function getDefaultLabelIcon(label: string): string {
 // Get a displayable model name from a model key
 export function getModelDisplayText(modelKey: string): string {
   return modelKey;
-  // 간단한 변환 규칙들
-  if (modelKey.includes('gpt-4')) return 'GPT-4';
-  if (modelKey.includes('gpt-5')) return 'GPT-5';  
-  if (modelKey.includes('o1-mini')) return 'o1-mini';
-  if (modelKey.includes('o3-mini')) return 'o3-mini';
-  if (modelKey.includes('gemini-2.5-flash')) return 'Gemini Flash';
-  if (modelKey.includes('gemini-2.0-flash')) return 'Gemini 2.0';
-  if (modelKey.includes('gemini')) return 'Gemini';
-  
-  // 기본적으로는 원본 반환 (최대 12자로 제한)
-  return modelKey.length > 12 ? modelKey.substring(0, 12) + '...' : modelKey;
 }
 
 // Show model selection dropdown
-function showModelDropdown(chipElement: HTMLElement, plugin: any, onSelect: (model: string) => void): void {
+function showModelDropdown(chipElement: HTMLElement, plugin: ISummarViewContext['plugin'], onSelect: (model: string) => void): void {
   // Check if this specific model dropdown is already open
   const existingModelDropdown = document.querySelector('.model-dropdown[data-chip-id="' + chipElement.id + '"]');
   if (existingModelDropdown) {
@@ -188,7 +178,7 @@ function showModelDropdown(chipElement: HTMLElement, plugin: any, onSelect: (mod
   }
 
   // Get available models - pass plugin reference
-  const availableModels = getAvailableModels(plugin);
+  const availableModels = Object.keys(plugin.getAllModelKeyValues("customModel"));
   
   if (availableModels.length === 0) {
     return;
@@ -617,42 +607,6 @@ function getOpenMarkdownFiles(context: ISummarViewContext): OpenMarkdownFile[] {
   return openFiles.sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-// Get available models - use the plugin's getAllModelKeyValues method
-function getAvailableModels(plugin?: any): string[] {
-  try {
-    // Use provided plugin reference first
-    if (plugin && typeof plugin.getAllModelKeyValues === 'function') {
-      const modelKeyValues = plugin.getAllModelKeyValues("customModel");
-      const modelKeys = Object.keys(modelKeyValues);
-      if (modelKeys.length > 0) {
-        return modelKeys;
-      }
-    }
-    
-    // Try to get the plugin instance from the window as fallback
-    const fallbackPlugin = (window as any).app?.plugins?.plugins?.summar;
-    if (fallbackPlugin && typeof fallbackPlugin.getAllModelKeyValues === 'function') {
-      const modelKeyValues = fallbackPlugin.getAllModelKeyValues("customModel");
-      const modelKeys = Object.keys(modelKeyValues);
-      if (modelKeys.length > 0) {
-        return modelKeys;
-      }
-    }
-  } catch (error) {
-    console.error('Error getting models from plugin:', error);
-  }
-  
-  // Fallback list if plugin method not available
-  return [
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gpt-4o',
-    'gpt-4o-mini',
-    'o1-mini',
-    'o1-preview'
-  ];
-}
-
 // Build a standardized output header: label + buttons in fixed order.
 export function createOutputHeader(label: string, buttons: HeaderButtonsSet, context?: ISummarViewContext, options?: LabelOptions): HTMLDivElement {
   const outputHeader = document.createElement('div');
@@ -827,7 +781,8 @@ export function createComposerHeader(label: string, buttons: ComposerHeaderButto
   labelModelContainer.appendChild(labelChip);
 
   // Model chip
-  const initialModel = options?.selectedModel || 'gemini-2.5-flash';
+  const selectedModel = options?.selectedModel ?? "";
+  const initialModel = context.plugin.getEffectiveModel("customModel", selectedModel);
   const modelChip = document.createElement('div');
   modelChip.classList.add('composer-model-chip');
   modelChip.style.display = 'inline-flex';
@@ -867,11 +822,15 @@ export function createComposerHeader(label: string, buttons: ComposerHeaderButto
   // Text
   const modelText = document.createElement('span');
   modelText.classList.add('composer-model-text');
-  modelText.textContent = getModelDisplayText(initialModel);
+  const labels = modelSelectionText();
+  modelText.textContent = initialModel ? getModelDisplayText(initialModel) : labels.choose;
+  if (initialModel && !Object.keys(context.plugin.getAllModelKeyValues("customModel")).includes(initialModel)) {
+    modelChip.title = labels.unavailable;
+  }
   modelChip.appendChild(modelText);
 
   // Store current model value
-  modelChip.setAttribute('data-model', initialModel);
+  modelChip.setAttribute('data-model', selectedModel);
 
   // Hover effects
   modelChip.addEventListener('mouseenter', () => {
@@ -891,6 +850,7 @@ export function createComposerHeader(label: string, buttons: ComposerHeaderButto
       context.plugin.settingsv2.conversation.conversationModel = selectedModel;
       context.plugin.settingsv2.saveSettings();
       modelChip.setAttribute('data-model', selectedModel);
+      modelChip.removeAttribute('title');
       modelText.textContent = getModelDisplayText(selectedModel);
     });
   });
