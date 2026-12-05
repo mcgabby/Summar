@@ -277,9 +277,9 @@ Right-click on links in notes to access web page summarization:
 
 1. Install a build that supports `system.updateBaseUrl` in a test vault. Serve `manifest.json` and `summar.zip` from the same directory. Use a higher manifest version to exercise automatic updates.
 2. Close Obsidian. In the test vault’s `.obsidian/plugins/summar/data-v2.json`, add `"updateBaseUrl": "http://127.0.0.1:8765/"` to the existing `system` object.
-3. Reopen the vault and check the available version in Summar’s Common tab. The automatic check and the manual update button use the same server. The default GitHub source also provides release notes.
+3. Reopen the vault and check the available version in Summar’s Common tab. If the test server fails to return a valid manifest, Summar checks the default GitHub source. Each update downloads the ZIP from the source that returned the valid manifest. The default GitHub source also provides release notes.
 
-To return to GitHub Releases, clear the value or remove the field while Obsidian is closed, then reopen the vault.
+Summar preserves the value in the file when it saves settings. To return to GitHub Releases, clear the value or remove the field while Obsidian is closed, then reopen the vault.
 
 ### Automated Testing Setup
 

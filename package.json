@@ -6,7 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
-		"build": "npm run prebuild && npm run compile && npm run copy:pluginfiles && npm run copy:jsonfiles && npm run copy:swiftfile && npm run zip",
+		"build": "npm run prebuild && npm run compile && npm run copy:pluginfiles && npm run copy:jsonfiles && npm run copy:swiftfile && npm run zip && node scripts/copy-update-artifacts.mjs",
 		"build-installer": "npm run build && ./build-summar-installer.sh",
 		"prebuild": "mkdir -p dist && tsc -noEmit -skipLibCheck ",
 		"compile": "node esbuild.config.mjs production",

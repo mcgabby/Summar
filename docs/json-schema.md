@@ -455,7 +455,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 - `debugLevel`: 디버그 레벨 0-3 (number, 기본: 0)
 - `testUrl`: 테스트용 URL (string, 기본: "")
 - `autoUpdateInterval`: 자동 업데이트 주기 (number, 기본: 86400000)
-- `updateBaseUrl`은 플러그인 업데이트 파일을 제공하는 디렉터리 URL이다. 필드가 없거나 공백이면 기본값 `https://github.com/mcgabby/Summar/releases/latest/download`를 사용한다. 자동·수동 업데이터는 끝 슬래시를 정리한 뒤 각각 `/manifest.json`과 `/summar.zip`을 붙인다. 이 필드는 기존 V2 스키마 2.0.2에서 읽을 수 있다.
+- `updateBaseUrl`은 `data-v2.json`에서 직접 설정하는 선택 항목이다. Summar가 설정을 저장할 때 파일에 있는 값을 보존한다. 값이 없거나 공백이면 기본 URL `https://github.com/mcgabby/Summar/releases/latest/download`을 사용한다. 지정한 서버에서 유효한 `manifest.json`을 가져오지 못하면 기본 URL에서 한 번 더 조회한다. 자동·수동 업데이트 모두 버전 확인에 성공한 서버에서 `summar.zip`을 내려받는다.
 - `settingHelper`: Setting Helper 내 상태 저장 (string, 기본: "")
 
 ### V1→V2 마이그레이션

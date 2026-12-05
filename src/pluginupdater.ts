@@ -3,25 +3,35 @@ import semver from "semver";
 
 import SummarPlugin from "./main";
 import { getUpdateSource } from "./updatesource";
-import { SummarDebug, SummarRequestUrl } from "./globals";
+import { SummarDebug, SummarRequestUrl, SummarRequestUrlWithTimeout } from "./globals";
 import { normalizePath } from "obsidian";
+
+type UpdateSource = ReturnType<typeof getUpdateSource>;
+const MANIFEST_TIMEOUT_MS = 10_000;
 
 export class PluginUpdater {
   private plugin: SummarPlugin;
-
-  readonly source: ReturnType<typeof getUpdateSource>;
+  private readonly configuredSource: UpdateSource;
+  private resolvedSource?: UpdateSource;
 
   constructor(plugin: SummarPlugin) {
     this.plugin = plugin;
-    this.source = getUpdateSource(plugin.settingsv2.system.updateBaseUrl);
+    this.configuredSource = getUpdateSource(plugin.settingsv2.system.updateBaseUrl);
+  }
+
+  get source(): UpdateSource | undefined {
+    return this.resolvedSource;
   }
 
   async updatePlugin(forceUpdate: boolean = false): Promise<void> {
+    const source = this.resolvedSource;
+    if (!source) return;
+
     try {
       // 최신 플러그인 다운로드 및 설치
       const zipName = normalizePath(this.plugin.PLUGIN_DIR + "/" + this.plugin.PLUGIN_ID + ".zip");
       SummarDebug.log(1, `Downloading plugin as ${zipName}`);
-      await this.downloadPlugin(this.source.zipUrl, zipName);
+      await this.downloadPlugin(source.zipUrl, zipName);
       await this.extractZip(zipName, this.plugin.PLUGIN_DIR);
       await this.plugin.app.vault.adapter.remove(zipName);
 
@@ -61,6 +71,7 @@ export class PluginUpdater {
       }
     } catch (error) {
       SummarDebug.error(1, 'Failed to update plugin:', error);
+      if (forceUpdate) throw error;
     }
   }
 
@@ -76,9 +87,8 @@ export class PluginUpdater {
       SummarDebug.log(1, `Local version: ${localVersion}`);
       SummarDebug.log(1, `Remote version: ${remoteVersion}`);
 
-      if (!localVersion || !remoteVersion) {
-        SummarDebug.log(1, 'Plugin is not installed. Installing now...');
-      } else if (semver.gt(remoteVersion, localVersion)) {
+      if (!localVersion || !remoteVersion) return;
+      if (semver.gt(remoteVersion, localVersion)) {
         SummarDebug.log(1, `Updating plugin from version ${localVersion} to ${remoteVersion}...`);
         
         await this.updatePlugin();
@@ -108,23 +118,39 @@ export class PluginUpdater {
 
   // 원격 manifest.json에서 버전 가져오기
   async getRemoteVersion(): Promise<string | null> {
-    const url = this.source.manifestUrl;
-    interface Manifest {
-      version: string;
+    this.resolvedSource = undefined;
+    const defaultSource = getUpdateSource();
+    const sources = [this.configuredSource];
+    if (this.configuredSource.manifestUrl !== defaultSource.manifestUrl) {
+      sources.push(defaultSource);
     }
 
+    for (const source of sources) {
+      const version = await this.fetchManifestVersion(source.manifestUrl);
+      if (version) {
+        this.resolvedSource = source;
+        return version;
+      }
+    }
+    return null;
+  }
+
+  private async fetchManifestVersion(url: string): Promise<string | null> {
     try {
       SummarDebug.log(1, `Fetching manifest from URL: ${url}`);
 
-      const response = await SummarRequestUrl(this.plugin, url);
+      const response = await SummarRequestUrlWithTimeout(this.plugin, url, MANIFEST_TIMEOUT_MS);
 
-      SummarDebug.log(1, `response: response.status: ${response.status}, response.text: ${response.text}`);
       if (response.status !== 200) {
         throw new Error(`Failed to fetch remote manifest. Status code: ${response.status}`);
       }
 
-      const manifest: Manifest = JSON.parse(response.text);
-      const version = manifest.version || null;
+      const manifest: { id?: unknown; version?: unknown } | null = JSON.parse(response.text);
+      const version = manifest?.version;
+      if (typeof version !== "string" || !semver.valid(version)
+        || (manifest?.id !== undefined && manifest.id !== this.plugin.PLUGIN_ID)) {
+        throw new Error("Invalid Summar update manifest");
+      }
 
       SummarDebug.log(1, 'Summar Remote version:', version);
       return version;
