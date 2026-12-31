@@ -153,7 +153,7 @@ it("preserves the override when startup migrates an existing settings file", asy
   const override = `  ${mirror}/  `;
   editSettings(override, "2.0.1");
   await initializeSettings(settingsv2, jest.fn(), () => false, jest.fn());
-  expect(settingsv2.schemaVersion).toBe("2.0.2");
+  expect(settingsv2.schemaVersion).toBe("2.0.3");
   expect(adapter.write).toHaveBeenCalledTimes(1);
   expect(readSavedSystem().updateBaseUrl).toBe(override);
 });

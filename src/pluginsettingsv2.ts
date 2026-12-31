@@ -1,5 +1,5 @@
+import { genAiDefaults, migrateGenAiSettings, type GenAiSettings } from "./genai-connection";
 import { App, normalizePath } from "obsidian";
-import { isLegacyGeminiGatewayModel, LEGACY_GEMINI_STT_FALLBACK } from "./gemini-model-filter";
 import { SummarDebug } from "./globals";
 
 // 커스텀 명령어 인터페이스
@@ -20,12 +20,8 @@ export class PluginSettingsV2 {
   private canSaveSettings = true;
 
   // 설정 데이터 구조
-  schemaVersion: string = "2.0.2";
-  common: {
-    openaiApiKey: string;
-    openaiApiEndpoint: string;
-    googleApiKey: string;
-    geminiApiEndpoint: string;
+  schemaVersion: string = "2.0.3";
+  common: GenAiSettings & {
     useConfluenceAPI: boolean;
     confluenceApiToken: string;
     confluenceDomain: string;
@@ -38,10 +34,9 @@ export class PluginSettingsV2 {
     slackWorkspaceDomain: string;
     slackApiDomain: string;
   } = {
+    ...genAiDefaults,
     openaiApiKey: "",
-    openaiApiEndpoint: "",
     googleApiKey: "",
-    geminiApiEndpoint: "",
     useConfluenceAPI: true,
     confluenceApiToken: "",
     confluenceDomain: "",
@@ -98,12 +93,7 @@ export class PluginSettingsV2 {
     recordingUnit: 15,
     recordingLanguage: "ko-KR",
     sttModel: "",
-    sttPrompt: {
-      "gpt-4o-transcribe": "",
-      "gpt-4o-mini-transcribe": "",
-      "gemini-2.0-flash": "",
-      "gemini-2.5-flash": ""
-    },
+    sttPrompt: {},
     transcriptSummaryModel: "",
     transcriptSummaryPrompt: "",
     refineSummary: true,
@@ -169,14 +159,15 @@ export class PluginSettingsV2 {
    * 기본 설정값으로 초기화합니다
    */
   private resetToDefaults(): void {
-    this.schemaVersion = "2.0.2";
+    this.schemaVersion = "2.0.3";
 
+    delete this.common.openaiApiEndpoint;
+    delete this.common.geminiApiEndpoint;
     // Common 섹션 초기화
     Object.assign(this.common, {
+      ...genAiDefaults,
       openaiApiKey: "",
-      openaiApiEndpoint: "",
       googleApiKey: "",
-      geminiApiEndpoint: "",
       useConfluenceAPI: true,
       confluenceApiToken: "",
       confluenceDomain: "",
@@ -208,17 +199,13 @@ export class PluginSettingsV2 {
       customVocabulary: "",
       selectedDeviceId: {},
       recordingDir: "",
+      organizeByDate: false,
       saveTranscriptAndRefineToNewNote: true,
       addLinkToDailyNotes: true,
       recordingUnit: 15,
       recordingLanguage: "ko-KR",
       sttModel: "",
-      sttPrompt: {
-        "gpt-4o-transcribe": "",
-        "gpt-4o-mini-transcribe": "",
-        "gemini-2.0-flash": "",
-        "gemini-2.5-flash": ""
-      },
+      sttPrompt: {},
       transcriptSummaryModel: "",
       transcriptSummaryPrompt: "",
       refineSummary: true,
@@ -281,18 +268,30 @@ export class PluginSettingsV2 {
 
       const raw = await this.app.vault.adapter.read(this.settingsPath);
       const settings = this.parseSettings(raw);
-      const migrated = settings.schemaVersion === "2.0.0" || settings.schemaVersion === "2.0.1";
-      if (migrated) await this.migrateToV202(settings);
-
-      delete this.system.updateBaseUrl;
+      if (settings.schemaVersion === "2.0.0" || settings.schemaVersion === "2.0.1") {
+        await this.migrateToV202(settings);
+      }
+      const migrated = settings.schemaVersion === "2.0.2";
+      if (migrated) this.normalizeSttPrompt(settings.recording);
+      this.resetToDefaults();
       this.mergeWithLoaded(settings);
-      this.sanitizeLegacyGeminiSttModel();
+      if (migrated) {
+        migrateGenAiSettings(this.common);
+        this.schemaVersion = "2.0.3";
+      }
       this.canSaveSettings = true;
       return migrated ? "migrated" : "loaded";
     } catch (error) {
       SummarDebug.error(1, "Error loading settings:", error);
       throw error;
     }
+  }
+
+  // Early V2 files kept one prompt string for the selected model, and 1.3.5 saved it back unchanged.
+  private normalizeSttPrompt(recording?: { sttModel?: string; sttPrompt?: unknown }): void {
+    if (typeof recording?.sttPrompt !== "string") return;
+    const { sttModel, sttPrompt } = recording;
+    recording.sttPrompt = sttModel?.startsWith("gemini-") && sttPrompt.trim() ? { [sttModel]: sttPrompt } : {};
   }
 
   /**
@@ -360,21 +359,12 @@ export class PluginSettingsV2 {
     }
   }
 
-  private sanitizeLegacyGeminiSttModel(): void {
-    const endpoint = this.common.geminiApiEndpoint?.trim();
-    const model = this.recording.sttModel;
-    if (endpoint && model?.startsWith("gemini-") && !isLegacyGeminiGatewayModel(model)) {
-      this.recording.sttModel = LEGACY_GEMINI_STT_FALLBACK;
-    }
-  }
-
   /**
    * 설정을 파일에 저장합니다
    */
   async saveSettings(): Promise<void> {
     if (!this.canSaveSettings) throw new Error("Reload Summar settings before saving");
     try {
-      this.sanitizeLegacyGeminiSttModel();
 
       const pluginDir = normalizePath(`/.obsidian/plugins/${this.pluginId}`);
       await this.app.vault.adapter.mkdir(pluginDir);
@@ -518,15 +508,14 @@ export class PluginSettingsV2 {
   /**
    * V1 설정에서 V2 설정으로 마이그레이션합니다
    */
-  async migrateFromV1(v1Settings: any, defaultPrompts?: any): Promise<void> {
+  async migrateFromV1(v1Settings: any): Promise<void> {
     SummarDebug.log(1, "Starting migration from V1 to V2 settings");
 
     try {
       // Common 섹션 마이그레이션
       if (v1Settings.openaiApiKey !== undefined) this.common.openaiApiKey = v1Settings.openaiApiKey;
       if (v1Settings.openaiApiEndpoint !== undefined) this.common.openaiApiEndpoint = v1Settings.openaiApiEndpoint;
-      // [GEMINI_PROXY] Uncomment when Gemini proxy is implemented:
-      // if (v1Settings.openaiApiEndpoint !== undefined) this.common.geminiApiEndpoint = v1Settings.openaiApiEndpoint;
+      if (v1Settings.geminiApiEndpoint !== undefined) this.common.geminiApiEndpoint = v1Settings.geminiApiEndpoint;
       if (v1Settings.googleApiKey !== undefined) this.common.googleApiKey = v1Settings.googleApiKey;
       if (v1Settings.useConfluenceAPI !== undefined) this.common.useConfluenceAPI = v1Settings.useConfluenceAPI;
       if (v1Settings.confluenceApiToken !== undefined) this.common.confluenceApiToken = v1Settings.confluenceApiToken;
@@ -552,14 +541,10 @@ export class PluginSettingsV2 {
       if (v1Settings.recordingLanguage !== undefined) this.recording.recordingLanguage = v1Settings.recordingLanguage;
       if (v1Settings.sttModel !== undefined) this.recording.sttModel = v1Settings.sttModel;
       
-      // sttPrompt를 객체 형태로 마이그레이션
-      this.recording.sttPrompt = {
-        "gpt-4o-transcribe": v1Settings.sttPrompt || "",
-        "gpt-4o-mini-transcribe": "",
-        "gemini-2.0-flash": defaultPrompts?.sttPrompt?.["gemini-2.0-flash"] || "",
-        "gemini-2.5-flash": defaultPrompts?.sttPrompt?.["gemini-2.5-flash"] || ""
-      };
-      
+      if (v1Settings.sttModel?.startsWith("gemini-") && v1Settings.sttPrompt?.trim()) {
+        this.recording.sttPrompt[v1Settings.sttModel] = v1Settings.sttPrompt;
+      }
+
       if (v1Settings.transcriptSummaryModel !== undefined) this.recording.transcriptSummaryModel = v1Settings.transcriptSummaryModel;
       if (v1Settings.transcriptSummaryPrompt !== undefined) this.recording.transcriptSummaryPrompt = v1Settings.transcriptSummaryPrompt;
       if (v1Settings.refineSummary !== undefined) this.recording.refineSummary = v1Settings.refineSummary;
@@ -629,9 +614,10 @@ export class PluginSettingsV2 {
       if (v1Settings.testUrl !== undefined) this.system.testUrl = v1Settings.testUrl;
 
       // 스키마 버전 업데이트
-      this.schemaVersion = "2.0.2";
+      migrateGenAiSettings(this.common);
+      this.schemaVersion = "2.0.3";
 
-      SummarDebug.log(1, "Migration from V1 to V2.0.2 completed successfully");
+      SummarDebug.log(1, "Migration from V1 to V2.0.3 completed successfully");
     } catch (error) {
       SummarDebug.error(1, "Error during migration from V1 to V2:", error);
       throw error;

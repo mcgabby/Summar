@@ -7,7 +7,12 @@ This document provides a comprehensive guide to all the features and user action
 The Summar plugin settings are organized into multiple tabs, each offering specific configuration options:
 
 ### Common Tab
-- **API Configuration**: Set up OpenAI API Key, OpenAI API Endpoint URL, and Gemini API Key
+- **AI authentication** — Leave **use GenAI PAT** off (default) to connect directly to public APIs. Enter **Gemini API Key** for transcription and **OpenAI API Key** for OpenAI models.
+  - In direct mode, regional OpenAI keys connect to their region automatically.
+  - Turn on **use GenAI PAT** to route both providers through one gateway. Fill in **Enter PAT**, then type a trusted HTTPS address in **GenAI GW** (for example, `https://gateway.example`). A path prefix is fine, but credentials, queries and fragments are not. Summar sends nothing until the address is valid. Switching modes keeps hidden values.
+  - Setting Helper provides the **Get ChatAI PAT** link. Review the address from `common.openaiApiEndpoint` in `summar_common.json` before applying the **GenAI GW** row. Applying it also saves a valid `common.geminiProject` if present.
+  - If the project is missing, the first Gemini PAT request reads it from the same file and saves it without changing the gateway. If that fails, check your company network connection and retry. OpenAI and direct requests never need the project.
+  - Upgrading from 1.3.5 or earlier moves a `ck-` key to **Enter PAT** and enables PAT mode. The OpenAI PAT takes priority and keeps its custom endpoint. If only the Google key is a PAT, only its Gemini endpoint carries over. If **GenAI GW** is blank, enter or apply an address. A separate public Gemini key stays saved. Old endpoint fields are removed; non-PAT OpenAI keys for custom endpoints are cleared.
 - **Confluence Integration**: Configure Confluence API Token, Domain, and Parent Page settings
   - Toggle Confluence API usage on/off
   - Enter Confluence Parent Page URL to automatically extract Space Key and Page ID
@@ -37,7 +42,7 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
   - To use a test server for this vault, see [Testing plugin updates](#testing-plugin-updates).
 
 ### Webpage Tab
-- **Model Selection**: Choose AI model for web page summarization (gpt-4o, gpt-4.1, gpt-4.1-mini, gpt-5, gpt-5-mini, gpt-5-nano, gpt-5.1, gpt-5.2, gpt-5.2-chat-latest, o1-mini, o3-mini, gemini-2.0-flash, gemini-2.5-flash, gemini-3.1-pro-preview, gemini-3-flash-preview)
+- **Model Selection**: Choose a web summary model from the current catalog. [Bundled models](../src/models.json)
 - **Prompt Management**: 
   - Edit custom prompts for web page summarization
   - "Set default prompt" button to restore original settings
@@ -54,14 +59,9 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 - **Audio Device Selection**: Choose recording device from available audio inputs
 - **Storage Configuration**: Set temporary folder for audio files and transcriptions
 - **Language Settings**: Select transcription language (Auto Detect, Korean, Japanese, English, Chinese, Thai, Vietnamese)
-- **Model Configuration**: 
-  - STT (Speech-to-Text) model selection
-  - Transcript summary model selection, including Gemini 3.1 Pro Preview
-  - Custom prompts for STT and summarization with set default/revert functionality
-- **Custom Vocabulary Management**:
-  - Enable the "Custom Vocabulary" option to provide comma-separated domain terms
-  - Shared with live transcription prompts and file-based STT requests
-  - Ensures consistent spelling in transcripts across Whisper, Gemini, and Google models
+- **STT model** — Only Gemini models are available. OpenAI and retired Gemini selections switch to `gemini-3.8-flash` (default) even without credentials. If the PAT or Gemini API key is missing, Summar names the required field before sending audio. Meeting summary and refinement use a separate model (default `gemini-4-hydrogen`).
+- **STT prompt** — Upgrades retain custom Gemini instructions but discard OpenAI transcription prompts. The Gemini defaults request a new caption for each utterance or speaker change, with file-relative times, speaker labels and audible events such as applause. You can edit the prompt for each model.
+- **Custom Vocabulary** — Enter names or specialist terms separated by commas. Summar removes duplicates and sends the terms with each Gemini request.
 - **Recording Settings**:
   - Recording unit (1-20 seconds)
   - Toggle for saving transcripts to new notes
@@ -77,7 +77,7 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 - **Command Management**: Create up to 10 custom commands
 - **Command Configuration**:
   - Menu name for context menu display
-  - AI model selection (gpt-4o, gpt-4.1, gpt-4.1-mini, gpt-5, gpt-5-mini, gpt-5-nano, gpt-5.1, gpt-5.2, gpt-5.2-chat-latest, o1-mini, o3-mini, gemini-2.0-flash, gemini-2.5-flash, gemini-3.1-pro-preview, gemini-3-flash-preview)
+  - Choose a custom-command model from the current catalog. [Bundled models](../src/models.json)
   - Custom prompt for selected text processing
   - Hotkey assignment (supports Ctrl/Cmd + Shift + Alt combinations)
   - Result handling options:

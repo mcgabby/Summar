@@ -1,9 +1,10 @@
-import { GEMINI_TEXT_FALLBACK } from "./gemini-model-filter";
+import { isCustomGeminiPrompt } from "./stt-prompt-migration";
+import { geminiSttModel } from "./stt-models";
+import { genAiKey } from "./genai-connection";
 import type { PluginSettingsV2 } from "./pluginsettingsv2";
 import type { ModelCategory, ModelData } from "./types";
 
 const categories: ModelCategory[] = ["webModel", "pdfModel", "sttModel", "transcriptSummaryModel", "customModel"];
-const publicOpenAiEndpoint = /^https:\/\/api\.openai\.com\/?$/i;
 
 export function isOpenAiModel(model: string): boolean {
   return /^(gpt-|o[134]-)/i.test(model);
@@ -18,25 +19,9 @@ export function isModelCatalog(data: unknown): data is ModelData {
       && entry.models && typeof entry.models === "object" && !Array.isArray(entry.models)
       && Object.entries(entry.models).every(([id, value]) => id.trim() !== "" && typeof value === "string")
       && Object.keys(entry.models).includes(entry.default)
+      && (category !== "sttModel" || (entry.default === geminiSttModel && Object.keys(entry.models).every(id => id.startsWith("gemini-"))))
       && (category !== "pdfModel" || Object.keys(entry.models).every(isOpenAiModel));
   });
-}
-
-function usesPublicEndpoint(common: PluginSettingsV2["common"], gemini: boolean): boolean {
-  if (gemini) return !common.geminiApiEndpoint?.trim();
-  const endpoint = common.openaiApiEndpoint?.trim();
-  return !endpoint || publicOpenAiEndpoint.test(endpoint);
-}
-
-export function defaultTextModel(
-  catalog: ModelData, category: ModelCategory, common: PluginSettingsV2["common"]
-): string {
-  const group = catalog.model_list[category];
-  if (!common.openaiApiKey?.trim() && common.googleApiKey?.trim()
-      && usesPublicEndpoint(common, true) && GEMINI_TEXT_FALLBACK in group.models) {
-    return GEMINI_TEXT_FALLBACK;
-  }
-  return usesPublicEndpoint(common, group.default.startsWith("gemini-")) ? group.default : "";
 }
 
 export function migrateTextModels(settings: PluginSettingsV2, catalog: ModelData): boolean {
@@ -46,12 +31,12 @@ export function migrateTextModels(settings: PluginSettingsV2, catalog: ModelData
     const group = catalog.model_list[category];
     if (!current || typeof current !== "string" || Object.keys(group.models).includes(current)) return current;
     const gemini = current.startsWith("gemini-");
-    if ((!gemini && !isOpenAiModel(current)) || !usesPublicEndpoint(common, gemini)) return current;
-    const candidate = gemini ? GEMINI_TEXT_FALLBACK : group.default;
-    const key = gemini ? common.googleApiKey : common.openaiApiKey;
-    if (!key?.trim() || (!gemini && !isOpenAiModel(candidate)) || !Object.keys(group.models).includes(candidate)) {
-      return current;
-    }
+    if (!gemini && !isOpenAiModel(current)) return current;
+    const key = genAiKey(common, gemini ? "gemini" : "openai");
+    const candidate = gemini
+      ? category === "transcriptSummaryModel" ? "gemini-4-hydrogen" : "gemini-3.5-flash"
+      : "gpt-6-luna";
+    if (!key || !Object.prototype.hasOwnProperty.call(group.models, candidate)) return current;
     changed = changed || candidate !== current;
     return candidate;
   }
@@ -61,4 +46,24 @@ export function migrateTextModels(settings: PluginSettingsV2, catalog: ModelData
   conversation.conversationModel = replacement(conversation.conversationModel, "customModel");
   for (const command of custom.command) command.model = replacement(command.model, "customModel");
   return changed;
+}
+
+export function migrateSttModel(settings: PluginSettingsV2, catalog: ModelData): boolean {
+  const { recording } = settings;
+  const current = recording.sttModel;
+  const { models, default: defaultModel } = catalog.model_list.sttModel;
+  if (!current) {
+    recording.sttModel = defaultModel;
+    return true;
+  }
+
+  const gemini = current.startsWith("gemini-");
+  if (gemini && Object.prototype.hasOwnProperty.call(models, current)) return false;
+  if (!gemini && current !== "whisper-1" && !isOpenAiModel(current)) return false;
+  if (gemini && !(geminiSttModel in recording.sttPrompt)) {
+    const prompt = recording.sttPrompt[current];
+    if (isCustomGeminiPrompt(prompt)) recording.sttPrompt[geminiSttModel] = prompt;
+  }
+  recording.sttModel = geminiSttModel;
+  return true;
 }

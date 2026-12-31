@@ -118,8 +118,8 @@ export interface SettingHelperConfig {
     helper_desc: string;
     common: {
         getChatAIPat: string;
-        openaiApiEndpoint: string;
-        geminiApiEndpoint: string;
+        geminiProject?: string;
+        openaiApiEndpoint?: string;
         getConfluencePat: string;
         confluenceDomain: string;
         slackWorkspaceDomain: string;

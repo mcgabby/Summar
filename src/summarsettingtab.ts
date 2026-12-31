@@ -1,15 +1,18 @@
+import { loadSettingHelper } from "./setting-helper-config";
+import { genAiText } from "./genai-text";
 import { PluginSettingTab, Setting, Platform, ButtonComponent, Modal, App, addIcon, getIcon } from "obsidian";
 
-import { SummarDebug, SummarRequestUrl, SummarRequestUrlWithTimeout, getDeviceId, sanitizeLabel, SummarTooltip, extractDomain, PDF_SVG } from "./globals";
+import { SummarDebug, SummarRequestUrl, getDeviceId, sanitizeLabel, SummarTooltip, extractDomain, PDF_SVG } from "./globals";
 import { PluginUpdater } from "./pluginupdater";
 import SummarPlugin from "./main";
 import { ConfluenceAPI } from "./confluenceapi";
 import { SlackAPI } from "./slackapi";
 import { SummarStatsModal } from "./summarstatsmodal";
-import { SettingHelperConfig, ModelCategory } from "./types";
+import { ModelCategory } from "./types";
 import { SettingHelperModal } from "./settinghelper";
 import { FolderSuggest } from "./foldersuggest";
 import { CalendarSettingModal } from "./calendarsettingmodal";
+import { supportsSttPrompt } from "./stt-models";
 import { modelSelectionText } from "./model-selection-text";
 import { readCalendarJson } from "./googledrive-utils";
 
@@ -19,7 +22,6 @@ export class SummarSettingsTab extends PluginSettingTab {
   deviceId: string;
   private calendarSettingModal: CalendarSettingModal | null = null;
   private googleCalendarEventsContainer: HTMLElement | null = null;
-  private modelDropdowns: {selectEl: HTMLSelectElement, category: ModelCategory}[] = [];
 
   constructor(plugin: SummarPlugin) {
     super(plugin.app, plugin);
@@ -54,7 +56,6 @@ export class SummarSettingsTab extends PluginSettingTab {
 
     containerEl.empty();
     containerEl.addClass('summar-plugin'); // Add a class to scope our CSS
-    this.modelDropdowns = [];
 
     // Create tabs container
     const tabsContainer = containerEl.createDiv({ cls: 'settings-tabs' });
@@ -293,10 +294,37 @@ activateTab(tabId: string): void {
     selectEl.value = selected;
   }
 
-  private refreshModelDropdowns(): void {
-    for (const { selectEl, category } of this.modelDropdowns) {
-      this.renderModelOptions(selectEl, category, selectEl.value);
-    }
+  private displayGenAiSettings(containerEl: HTMLElement): void {
+    const common = this.plugin.settingsv2.common;
+    const controls = containerEl.createDiv();
+    const render = () => {
+      controls.empty();
+      new Setting(controls).setName(genAiText("usePat")).setDesc(genAiText("direct"))
+        .addToggle(toggle => toggle.setValue(common.useGenAiPat).onChange(async enabled => {
+          common.useGenAiPat = enabled;
+          render();
+          await this.plugin.settingsv2.saveSettings();
+        }));
+
+      const addCredential = (
+        label: string, field: "genAiPat" | "genAiGatewayUrl" | "openaiApiKey" | "googleApiKey", placeholder = ""
+      ) => new Setting(controls).setName(label).addText(input => {
+        input.inputEl.style.width = "100%";
+        input.setPlaceholder(placeholder).setValue(common[field] || "")
+          .onChange(async value => {
+            common[field] = value;
+            await this.plugin.settingsv2.saveSettings();
+          });
+      });
+      if (!common.useGenAiPat) {
+        addCredential(genAiText("openai"), "openaiApiKey");
+        addCredential(genAiText("gemini"), "googleApiKey");
+        return;
+      }
+      addCredential(genAiText("pat"), "genAiPat", "ck-...");
+      addCredential(genAiText("gateway"), "genAiGatewayUrl", "https://");
+    };
+    render();
   }
 
   async buildCommonSettings(containerEl: HTMLElement): Promise<void> {
@@ -384,17 +412,8 @@ activateTab(tabId: string): void {
     // Setting Helper 버튼 추가를 위한 로컬 서버 확인
     (async () => {
       try {
-        let helperUrl = this.plugin.settingsv2.system.settingHelper;
-        if (!helperUrl || helperUrl.length === 0 ) {
-          helperUrl = "https://line-objects-dev.com/summar/summar_common.json";
-        }
-        const response = await SummarRequestUrlWithTimeout(this.plugin, helperUrl, 2000);
-
-        if (response.status === 200 && response.json) {
-          SummarDebug.log(1, `settingHelper() response: \n${JSON.stringify(response.json)}`);
-
-          // 200 응답이고 JSON이 있으면 Setting Helper 버튼 추가
-          const helperConfig = response.json as SettingHelperConfig;
+        const helperConfig = await loadSettingHelper(this.plugin);
+        if (helperConfig) {
           settingHelperContainer.createEl("hr");
           
           new Setting(settingHelperContainer)
@@ -436,57 +455,8 @@ activateTab(tabId: string): void {
 
     containerEl.createEl("hr");
 
-    new Setting(containerEl)
-      .setName("OpenAI API Key")
-      .setDesc("Enter your OpenAI API key.")
-      .addText((text) => {
-        text
-          .setPlaceholder("Enter OpenAI API Key")
-          .setValue(this.plugin.settingsv2.common.openaiApiKey || "")
-          .onChange(async (value) => {
-            this.plugin.settingsv2.common.openaiApiKey = value;
-            await this.plugin.settingsv2.saveSettings();
-          });
-        const textAreaEl = text.inputEl;
-        textAreaEl.style.width = "100%";
-      });
-
-    // OpenAI API Endpoint 입력란 추가
-    new Setting(containerEl)
-      .setName("OpenAI API Endpoint URL")
-      .setDesc("(Optional) Enter the OpenAI API endpoint URL.")
-      .addText((text) => {
-        text
-          .setPlaceholder("https://api.openai.com")
-          .setValue(this.plugin.settingsv2.common.openaiApiEndpoint || "")
-          .onChange(async (value) => {
-            this.plugin.settingsv2.common.openaiApiEndpoint = value;
-            // [GEMINI_PROXY] Uncomment when Gemini proxy is implemented:
-            // this.plugin.settingsv2.common.geminiApiEndpoint = value;
-            await this.plugin.settingsv2.saveSettings();
-            this.refreshModelDropdowns();
-          });
-        const textAreaEl = text.inputEl;
-        textAreaEl.style.width = "100%";
-      });
-
-      new Setting(containerEl)
-      .setName("Gemini API Key")
-      .setDesc("Enter your Gemini API key.")
-      .addText((text) => {
-        text
-          .setPlaceholder("Enter Gemini API Key")
-          .setValue(this.plugin.settingsv2.common.googleApiKey || "")
-          .onChange(async (value) => {
-            this.plugin.settingsv2.common.googleApiKey = value;
-            await this.plugin.settingsv2.saveSettings();
-          });
-
-        const textAreaEl = text.inputEl;
-        textAreaEl.style.width = "100%";
-      });
-
-      containerEl.createEl("hr");
+    this.displayGenAiSettings(containerEl);
+    containerEl.createEl("hr");
 
     new Setting(containerEl)
       .setName("Confluence API Token")
@@ -790,7 +760,6 @@ activateTab(tabId: string): void {
             this.plugin.settingsv2.web.webModel = value;
             await this.plugin.settingsv2.saveSettings();
           });
-        this.modelDropdowns.push({selectEl: dropdown.selectEl, category: "webModel"});
       });
 
     // --- 버튼 2개 (set default, revert) 및 텍스트에 따른 상태 관리 ---
@@ -909,7 +878,6 @@ activateTab(tabId: string): void {
             this.plugin.settingsv2.pdf.pdfModel = value;
             await this.plugin.settingsv2.saveSettings();
           });
-        this.modelDropdowns.push({selectEl: dropdown.selectEl, category: "pdfModel"});
       });      
 
     // --- 버튼 2개 (set default, revert) 및 텍스트에 따른 상태 관리 ---
@@ -1124,7 +1092,7 @@ activateTab(tabId: string): void {
     // Recording Unit
     new Setting(containerEl)
       .setName("Recording Unit")
-      .setDesc("Set the unit of time for recording (in seconds).")
+      .setDesc(genAiText("recordingMinutes"))
       .addSlider((slider) => {
         slider
           .setLimits(1, 20, 1)
@@ -1198,9 +1166,7 @@ activateTab(tabId: string): void {
             
             // 프롬프트 영역 표시/숨김 처리
             if (promptSettingDiv && promptButtonsDiv) {
-              if (value === "gpt-4o-mini-transcribe" ||
-                value === "gpt-4o-transcribe" ||
-                value.startsWith("gemini-")) {
+              if (supportsSttPrompt(value)) {
                 promptSettingDiv.style.display = "";
                 promptButtonsDiv.style.display = "";
                 // 해당 모델의 프롬프트 값으로 텍스트 영역 업데이트
@@ -1224,7 +1190,6 @@ activateTab(tabId: string): void {
               }
             }
           });
-        this.modelDropdowns.push({selectEl: dropdown.selectEl, category: "sttModel"});
       });
 
     // STT 프롬프트 버튼들을 위한 별도 div
@@ -1305,9 +1270,7 @@ activateTab(tabId: string): void {
           .setValue(currentPrompt)
           .onChange(async (value) => {
             const selectedModel = this.plugin.settingsv2.recording.sttModel;
-            if (selectedModel === "gpt-4o-mini-transcribe" ||
-                selectedModel === "gpt-4o-transcribe" ||
-                selectedModel.startsWith("gemini-")) {
+            if (supportsSttPrompt(selectedModel)) {
               this.plugin.settingsv2.recording.sttPrompt[selectedModel] = value;
               await this.plugin.settingsv2.saveSettings();
               
@@ -1341,9 +1304,7 @@ activateTab(tabId: string): void {
 
     // 드롭다운 값에 따라 최초 표시/숨김 상태를 정확히 반영 (display로 직접 제어)
     const currentSttModel = this.plugin.settingsv2.recording.sttModel;
-    if (currentSttModel !== "gpt-4o-mini-transcribe"
-      && currentSttModel !== "gpt-4o-transcribe"
-      && !currentSttModel.startsWith("gemini-")) {
+    if (!supportsSttPrompt(currentSttModel)) {
       promptSettingDiv.style.display = "none";
       if (promptButtonsDiv) promptButtonsDiv.style.display = "none";
     } else {
@@ -1361,7 +1322,6 @@ activateTab(tabId: string): void {
             this.plugin.settingsv2.recording.transcriptSummaryModel = value;
             await this.plugin.settingsv2.saveSettings();
           });
-        this.modelDropdowns.push({selectEl: dropdown.selectEl, category: "transcriptSummaryModel"});
       });
 
     // --- 버튼 2개 (set default, revert) 및 텍스트에 따른 상태 관리 ---
@@ -1635,7 +1595,6 @@ activateTab(tabId: string): void {
             command.model = value;
             await this.plugin.settingsv2.saveSettings();
           });
-        this.modelDropdowns.push({selectEl: dropdown.selectEl, category: "customModel"});
       })
 
       .addText((hotkeyInput) => {
@@ -1774,15 +1733,8 @@ activateTab(tabId: string): void {
       // summar_common.json is fetched only to obtain the GAS web app URL for CalendarSettingModal
       let webAppUrl = '';
       try {
-        let helperUrl = this.plugin.settingsv2.system.settingHelper;
-        if (!helperUrl || helperUrl.length === 0) {
-          helperUrl = 'https://line-objects-dev.com/summar/summar_common.json';
-        }
-        const response = await SummarRequestUrlWithTimeout(this.plugin, helperUrl, 2000);
-        if (response.status === 200 && response.json) {
-          const config = response.json as SettingHelperConfig;
-          webAppUrl = config.calendar?.selectCalendar ?? '';
-        }
+        const config = await loadSettingHelper(this.plugin);
+        webAppUrl = config?.calendar?.selectCalendar ?? '';
       } catch (error) {
         console.log('[Calendar Settings] Failed to fetch webAppUrl from summar_common.json');
       }

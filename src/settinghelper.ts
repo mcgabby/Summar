@@ -1,3 +1,5 @@
+import { isGeminiProject, normalizedGateway } from "./genai-connection";
+import { genAiText } from "./genai-text";
 import { Modal, Setting, Notice } from 'obsidian';
 import SummarPlugin from './main';
 import { SettingHelperConfig } from './types';
@@ -5,7 +7,7 @@ import { SettingHelperConfig } from './types';
 export class SettingHelperModal extends Modal {
     plugin: SummarPlugin;
     helperConfig: SettingHelperConfig;
-    private openaiCheckbox: HTMLInputElement;
+    private gatewayCheckbox: HTMLInputElement;
     private confluenceCheckbox: HTMLInputElement;
     private slackWorkspaceCheckbox: HTMLInputElement;
     private slackApiCheckbox: HTMLInputElement;
@@ -51,30 +53,25 @@ export class SettingHelperModal extends Modal {
             
             const { common, recording } = this.helperConfig;
             
-            // OpenAI API Endpoint URL
-            const openaiDiv = settingsInfo.createEl("div");
-            openaiDiv.style.marginBottom = "8px";
-            openaiDiv.style.display = "flex";
-            openaiDiv.style.alignItems = "center";
-            this.openaiCheckbox = openaiDiv.createEl("input", { type: "checkbox" });
-            this.openaiCheckbox.style.marginRight = "8px";
-            this.openaiCheckbox.checked = true;
-            const openaiLabel = openaiDiv.createEl("label");
-            openaiLabel.style.cursor = "pointer";
-            openaiLabel.innerHTML = `OpenAI API Endpoint URL : <span style="color: var(--text-accent)">${common.openaiApiEndpoint || 'N/A'}</span>`;
-            // 라벨 클릭 시 체크박스 토글
-            openaiLabel.addEventListener("click", () => {
-                this.openaiCheckbox.checked = !this.openaiCheckbox.checked;
-            });
-            
-            // ChatAI PAT 링크 (OpenAI 아래에 추가)
-            const chatAIPatDiv = settingsInfo.createEl("div");
-            chatAIPatDiv.style.marginBottom = "8px";
-            chatAIPatDiv.style.marginLeft = "23px"; // 체크박스 너비(14px) + 마진(8px) = 22px로 정렬
-            chatAIPatDiv.style.fontSize = "0.9em"; // 0.85em에서 0.9em으로 증가
-            chatAIPatDiv.style.color = "var(--text-muted)";
-            chatAIPatDiv.innerHTML = `Get ChatAI PAT : <a href="${this.helperConfig.common.getChatAIPat || '#'}" target="_blank">Go to link</a>`;
-            
+            const gateway = this.recommendedGateway();
+            const gatewayRow = settingsInfo.createEl("div");
+            gatewayRow.style.marginBottom = "8px";
+            const label = gatewayRow.createEl("label");
+            this.gatewayCheckbox = label.createEl("input", { type: "checkbox" });
+            this.gatewayCheckbox.style.marginRight = "8px";
+            this.gatewayCheckbox.checked = gateway !== undefined;
+            this.gatewayCheckbox.disabled = gateway === undefined;
+            label.append(`${genAiText("gateway")} · ${gateway ?? genAiText("unavailable")}`);
+            if (common.getChatAIPat) {
+                const patLink = gatewayRow.createEl("a", {
+                    text: genAiText("getPat"),
+                    href: common.getChatAIPat
+                });
+                patLink.style.marginLeft = "12px";
+                patLink.target = "_blank";
+                patLink.rel = "noopener noreferrer";
+            }
+
             // Confluence Domain
             const confluenceDiv = settingsInfo.createEl("div");
             confluenceDiv.style.marginBottom = "8px";
@@ -228,6 +225,10 @@ export class SettingHelperModal extends Modal {
         contentEl.empty();
     }
 
+    private recommendedGateway() {
+        return normalizedGateway(this.helperConfig.common.openaiApiEndpoint);
+    }
+
     private applySelectedSettings() {
         try {
             if (!this.helperConfig.common) return;
@@ -236,10 +237,12 @@ export class SettingHelperModal extends Modal {
             let appliedCount = 0;
             
             // 선택된 설정값들만 플러그인 설정에 적용
-            if (this.openaiCheckbox?.checked && common.openaiApiEndpoint) {
-                this.plugin.settingsv2.common.openaiApiEndpoint = common.openaiApiEndpoint;
-                // [GEMINI_PROXY] Uncomment when Gemini proxy is implemented:
-                // this.plugin.settingsv2.common.geminiApiEndpoint = common.openaiApiEndpoint;
+            const gateway = this.recommendedGateway();
+            if (this.gatewayCheckbox?.checked && gateway !== undefined) {
+                this.plugin.settingsv2.common.genAiGatewayUrl = gateway;
+                if (isGeminiProject(common.geminiProject)) {
+                    this.plugin.settingsv2.common.geminiProject = common.geminiProject;
+                }
                 appliedCount++;
             }
             if (this.confluenceCheckbox?.checked && common.confluenceDomain) {

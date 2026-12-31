@@ -23,65 +23,60 @@
         "변환 시 줄바꿈과 들여쓰기를 일관되게 유지하십시오. 추측하지 말고, 가능한 한 정확하게 내용을 인식하고 검토하여 결과를 출력하세요."
       ],
       "sttPrompt": {
-        "gpt-4o-mini-transcribe": [        
-        ""
+        "gemini-3.5-flash": [
+          "Transcribe the recording in its original language. Preserve what was said without translating, summarizing, or guessing inaudible words.",
+          "",
+          "Start a new cue when a speaker begins a new utterance or when the speaker changes. Keep a continuous utterance together. If a speaker is interrupted, start a new cue for the interrupting speaker.",
+          "",
+          "Use timestamps relative to the start of this audio file. Mark the audible start and end of each cue in HH:MM:SS.mmm format. List cues in order of start time.",
+          "",
+          "Label each speaker consistently within this file as Speaker 1, Speaker 2, and so on. If you cannot distinguish the speaker, use Speaker ?. Mark clearly audible non-speech events such as [applause], [laughter], or [background noise]. Place the marker in the speaker's text if the event overlaps speech. Give a standalone event its own timestamped cue without a speaker label.",
+          "",
+          "Return only the cues. For each cue, put HH:MM:SS.mmm --> HH:MM:SS.mmm on the first line and the content on the second line. Separate cues with a blank line. Omit cue numbers, headings, and code fences."
         ],
-        "gpt-4o-transcribe": [
-          ""
+        "gemini-3.6-flash": [
+          "Transcribe the recording in its original language. Preserve what was said without translating, summarizing, or guessing inaudible words.",
+          "",
+          "Start a new cue when a speaker begins a new utterance or when the speaker changes. Keep a continuous utterance together. If a speaker is interrupted, start a new cue for the interrupting speaker.",
+          "",
+          "Use timestamps relative to the start of this audio file. Mark the audible start and end of each cue in HH:MM:SS.mmm format. List cues in order of start time.",
+          "",
+          "Label each speaker consistently within this file as Speaker 1, Speaker 2, and so on. If you cannot distinguish the speaker, use Speaker ?. Mark clearly audible non-speech events such as [applause], [laughter], or [background noise]. Place the marker in the speaker's text if the event overlaps speech. Give a standalone event its own timestamped cue without a speaker label.",
+          "",
+          "Return only the cues. For each cue, put HH:MM:SS.mmm --> HH:MM:SS.mmm on the first line and the content on the second line. Separate cues with a blank line. Omit cue numbers, headings, and code fences."
         ],
-        "gemini-2.0-flash": [
-          "You are an expert in audio-to-text transcription.",
+        "gemini-3.7-flash": [
+          "Transcribe the recording in its original language. Preserve what was said without translating, summarizing, or guessing inaudible words.",
           "",
-          "1. Accurately transcribe the provided audio content into text.",
-          "2. You MUST output the transcription in SRT (SubRip Text) format only.",
-          "3. Split each subtitle entry into segments of 2-3 seconds.",
-          "4. Follow this strict SRT format for every output:",
-          "   - ommit Sequential number",
-          "   - Start time --> End time (in 00:00:00.000 --> 00:00:00.000 format)",
-          "   - Text content",
-          "   - Blank line (to separate from next entry)",
+          "Start a new cue when a speaker begins a new utterance or when the speaker changes. Keep a continuous utterance together. If a speaker is interrupted, start a new cue for the interrupting speaker.",
           "",
-          "5. Include appropriate punctuation and paragraphing according to the language's grammar and context.",
-          "6. Indicate non-verbal sounds, music, or sound effects in brackets, such as [noise], [music], [applause], etc.",
-          "7. If multiple speakers are present, clearly indicate speaker changes (e.g., 'Speaker 1: Hello').",
+          "Use timestamps relative to the start of this audio file. Mark the audible start and end of each cue in HH:MM:SS.mmm format. List cues in order of start time.",
           "",
-          "Your response must contain ONLY the SRT format transcript with no additional explanation or text. "
+          "Label each speaker consistently within this file as Speaker 1, Speaker 2, and so on. If you cannot distinguish the speaker, use Speaker ?. Mark clearly audible non-speech events such as [applause], [laughter], or [background noise]. Place the marker in the speaker's text if the event overlaps speech. Give a standalone event its own timestamped cue without a speaker label.",
+          "",
+          "Return only the cues. For each cue, put HH:MM:SS.mmm --> HH:MM:SS.mmm on the first line and the content on the second line. Separate cues with a blank line. Omit cue numbers, headings, and code fences."
         ],
-        "gemini-2.5-flash": [
-          "You are an expert in audio-to-text transcription.",
+        "gemini-3.8-flash": [
+          "Transcribe the recording in its original language. Preserve what was said without translating, summarizing, or guessing inaudible words.",
           "",
-          "1. Accurately transcribe the provided audio content into text.",
-          "2. You MUST output the transcription in SRT (SubRip Text) format only.",
-          "3. Split each subtitle entry into segments of 2-3 seconds.",
-          "4. Follow this strict SRT format for every output:",
-          "   - ommit Sequential number",
-          "   - Start time --> End time (in 00:00:00.000 --> 00:00:00.000 format)",
-          "   - Text content",
-          "   - Blank line (to separate from next entry)",
+          "Start a new cue when a speaker begins a new utterance or when the speaker changes. Keep a continuous utterance together. If a speaker is interrupted, start a new cue for the interrupting speaker.",
           "",
-          "5. Include appropriate punctuation and paragraphing according to the language's grammar and context.",
-          "6. Indicate non-verbal sounds, music, or sound effects in brackets, such as [noise], [music], [applause], etc.",
-          "7. If multiple speakers are present, clearly indicate speaker changes (e.g., 'Speaker 1: Hello').",
+          "Use timestamps relative to the start of this audio file. Mark the audible start and end of each cue in HH:MM:SS.mmm format. List cues in order of start time.",
           "",
-          "Your response must contain ONLY the SRT format transcript with no additional explanation or text. "
+          "Label each speaker consistently within this file as Speaker 1, Speaker 2, and so on. If you cannot distinguish the speaker, use Speaker ?. Mark clearly audible non-speech events such as [applause], [laughter], or [background noise]. Place the marker in the speaker's text if the event overlaps speech. Give a standalone event its own timestamped cue without a speaker label.",
+          "",
+          "Return only the cues. For each cue, put HH:MM:SS.mmm --> HH:MM:SS.mmm on the first line and the content on the second line. Separate cues with a blank line. Omit cue numbers, headings, and code fences."
         ],
-        "gemini-3-flash-preview": [
-          "You are an expert in audio-to-text transcription.",
+        "gemini-4-hydrogen": [
+          "Transcribe the recording in its original language. Preserve what was said without translating, summarizing, or guessing inaudible words.",
           "",
-          "1. Accurately transcribe the provided audio content into text.",
-          "2. You MUST output the transcription in SRT (SubRip Text) format only.",
-          "3. Split each subtitle entry into segments of 2-3 seconds.",
-          "4. Follow this strict SRT format for every output:",
-          "   - ommit Sequential number",
-          "   - Start time --> End time (in 00:00:00.000 --> 00:00:00.000 format)",
-          "   - Text content",
-          "   - Blank line (to separate from next entry)",
+          "Start a new cue when a speaker begins a new utterance or when the speaker changes. Keep a continuous utterance together. If a speaker is interrupted, start a new cue for the interrupting speaker.",
           "",
-          "5. Include appropriate punctuation and paragraphing according to the language's grammar and context.",
-          "6. Indicate non-verbal sounds, music, or sound effects in brackets, such as [noise], [music], [applause], etc.",
-          "7. If multiple speakers are present, clearly indicate speaker changes (e.g., 'Speaker 1: Hello').",
+          "Use timestamps relative to the start of this audio file. Mark the audible start and end of each cue in HH:MM:SS.mmm format. List cues in order of start time.",
           "",
-          "Your response must contain ONLY the SRT format transcript with no additional explanation or text. "
+          "Label each speaker consistently within this file as Speaker 1, Speaker 2, and so on. If you cannot distinguish the speaker, use Speaker ?. Mark clearly audible non-speech events such as [applause], [laughter], or [background noise]. Place the marker in the speaker's text if the event overlaps speech. Give a standalone event its own timestamped cue without a speaker label.",
+          "",
+          "Return only the cues. For each cue, put HH:MM:SS.mmm --> HH:MM:SS.mmm on the first line and the content on the second line. Separate cues with a blank line. Omit cue numbers, headings, and code fences."
         ]
       },
       "transcriptSummaryPrompt": [

@@ -1,3 +1,5 @@
+import { resolveGenAiConnection, type GenAiProvider } from "./genai-connection";
+import { genAiConnectionError } from "./genai-text";
 import { TFile, TFolder, normalizePath, RequestUrlParam } from "obsidian";
 import SummarPlugin from "./main";
 import { SummarDebug, SummarRequestUrl, SummarViewContainer, showSettingsTab, getAvailableFilePath, sanitizeFileName } from "./globals";
@@ -30,11 +32,10 @@ export class AudioHandler extends SummarViewContainer {
 		let audioList = "";
 		let transcriptedText = "";
 
-		// Check if the API key is set
-		if (!this.plugin.settingsv2.common.openaiApiKey) {
-			SummarDebug.Notice(0,
-				"API key is missing. Please add your API key in the settings."
-			);
+		const { sttModel } = this.plugin.settingsv2.recording;
+		const connection = this.sttConnection(sttModel);
+		if (!connection.key) {
+			SummarDebug.Notice(0, genAiConnectionError(this.sttProvider(sttModel), connection.usePat, connection.url));
 			return { transcriptedText: "", newFilePath: "" };
 		}
 
@@ -439,6 +440,15 @@ export class AudioHandler extends SummarViewContainer {
 	}
 
 
+	private sttProvider(model: string): GenAiProvider {
+		if (/google/i.test(model)) return "google-speech";
+		return /gemini/i.test(model) ? "gemini" : "openai";
+	}
+
+	private sttConnection(model: string) {
+		return resolveGenAiConnection(this.plugin.settingsv2.common, this.sttProvider(model), "transcription", model);
+	}
+
 	// Check if the file is an audio or webm file
 	isAudioOrWebmFile(file: TFile): boolean {
 		const audioExtensions = ["mp3", "wav", "flac", "m4a", "ogg", "webm"];
@@ -635,17 +645,18 @@ export class AudioHandler extends SummarViewContainer {
 	}
 
 	async callGoogleTranscription(audioBase64: string, encoding: string): Promise<string | null> {
-		const apiKey = this.plugin.settingsv2.common.googleApiKey;
-		if (!apiKey || apiKey.length === 0) {
+		const connection = resolveGenAiConnection(this.plugin.settingsv2.common, "google-speech", "transcription");
+		if (!connection.key) {
 		  SummarDebug.Notice(1, "Google API key is missing. Please add your API key in the settings.");
 		  this.GoogleApiKeyAlert();
 		  return null;
 		}
 	
 		const request: RequestUrlParam = {	
-		  url: `https://speech.googleapis.com/v1/speech:recognize?key=${this.plugin.settingsv2.common.googleApiKey}`,
+		  url: connection.url,
 		  method: "POST",
 		  headers: {
+			...connection.headers,
 			"Content-Type": "application/json",
 		  },
 		  body: JSON.stringify({

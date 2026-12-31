@@ -247,9 +247,11 @@ export function SummarRequestUrl(plugin: SummarPlugin, request: RequestUrlParam 
   requestParam.headers = { ...requestParam.headers, "user-agent": `Obsidian-Summar/${plugin.manifest.version}` };
   
   // curl 디버깅 로그 출력
-  let curlDebug = `curl -X ${requestParam.method} "${requestParam.url}" \\`;
+  const debugUrl = requestParam.url.replace(/([?&]key=)[^&#]*/gi, "$1[REDACTED]");
+  let curlDebug = `curl -X ${requestParam.method} "${debugUrl}" \\`;
   for (const [key, value] of Object.entries(requestParam.headers)) {
-    curlDebug += `\n-H "${key}: ${value}" \\`;
+    const debugValue = /^(authorization|x-goog-api-key)$/i.test(key) ? "[REDACTED]" : value;
+    curlDebug += `\n-H "${key}: ${debugValue}" \\`;
   }
   if (requestParam.body) {
     if (typeof requestParam.body === "string") {

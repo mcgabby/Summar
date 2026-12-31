@@ -34,9 +34,7 @@
 
 ### 사용자 설정 보호
 
-- JSON 파일들은 **기본값 제공**용으로만 사용
-- 사용자가 이미 설정한 값은 **덮어쓰지 않음**
-- 설정이 비어있을 때만 기본값 적용
+카탈로그와 프롬프트 파일은 설치 기본값을 제공한다. 유효한 모델 선택과 사용자 문구를 유지하며, 시작 시 모델 지원 목록과 저장된 인증 정보에 따라 아래 이전 규칙을 적용한다.
 
 ---
 
@@ -51,7 +49,8 @@
 - `isDesktopOnly`: 데스크탑 전용 여부 (false - 모바일 지원)
 - `minAppVersion`: 최소 지원 Obsidian 버전 (예: "0.13.0")
 - `name`: 플러그인 이름 (예: "Summar: AI-Powered Summarizer")
-- `version`: 플러그인 배포 버전. 1.3.6 작업본의 값은 `1.3.6`이다.
+- `version`: 플러그인 배포 버전. 사용자 설정의 `schemaVersion`과 별도로 관리한다.
+- `updateBaseDirectory`는 선택적인 **빌드용 로컬 디렉터리**다. `npm run build`가 `dist/summar.zip`과 `dist/manifest.json`을 차례로 복사한다. 절대 경로, 프로젝트 기준 상대 경로, `~/`를 지원한다. 보관함이 접속할 서버 URL은 `data-v2.json`의 `system.updateBaseUrl`에 지정한다.
 - `mcwork`: 내부 작업 버전 (예: "1.0.0")
 
 ---
@@ -60,31 +59,16 @@
 
 AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 모델 정의
 
-- `model_list`: 모델 그룹별 모델 정보 객체
-  - `webModel`: 웹페이지 요약용 모델 그룹
-    - `default`: 기본 모델 (예: "gpt-4.1-mini")
-    - `models`: 사용 가능한 모델 목록
-      - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`, `o1-mini`, `o3-mini`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`
-  - `pdfModel`: PDF 요약용 모델 그룹
-    - `default`: 기본 모델 (예: "gpt-4o")
-    - `models`: 사용 가능한 모델 목록
-      - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`
-  - `sttModel`: 음성 인식용 모델 그룹
-    - `default`: 기본 모델 (예: "whisper-1")
-    - `models`: 사용 가능한 모델 목록
-      - `whisper-1`, `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3-flash-preview`
-  - `transcriptSummaryModel`: 녹취 요약용 모델 그룹
-    - `default`: 기본 모델 (예: "gpt-4.1-mini")
-    - `models`: 사용 가능한 모델 목록
-      - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`, `o1-mini`, `o3-mini`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`
-  - `customModel`: 커스텀 명령용 모델 그룹
-    - `default`: 기본 모델 (예: "gpt-4.1-mini")
-    - `models`: 사용 가능한 모델 목록
-      - `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1`, `gpt-5.2`, `gpt-5.2-chat-latest`, `o1-mini`, `o3-mini`
-      - `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-3.1-pro-preview`, `gemini-3-flash-preview`
+`model_list`의 각 그룹은 기본 ID인 `default`와 모델 ID를 키로 갖는 `models` 객체를 제공한다. 인증 방식에 관계없이 같은 모델 목록을 표시한다. [배포 카탈로그](../src/models.json)
+
+| 그룹 | 기본값 | 용도 및 선택 범위 |
+|---|---|---|
+| `sttModel` | `gemini-3.8-flash` | 파일 전사. Gemini 5종만 제공 |
+| `transcriptSummaryModel` | `gemini-4-hydrogen` | 회의 요약 및 정제. OpenAI 6종과 Gemini 7종 |
+| `webModel` | `gpt-6-luna` | 웹 요약 |
+| `pdfModel` | `gpt-6-luna` | PDF 변환, OpenAI 모델 |
+| `customModel` | `gpt-6-luna` | 커스텀 명령과 대화 |
+
 ---
 
 ## prompts.json
@@ -101,10 +85,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
       - 여러 PDF 페이지를 마크다운으로 변환하는 지침
       - 페이지 번호 제거, 테이블 태그 사용, 정확한 내용 인식
     - `sttPrompt`: 모델별 음성 인식 프롬프트 (객체 형태)
-      - `"gpt-4o-transcribe"`: gpt-4o-transcribe 모델용 프롬프트 (배열 형태)
-      - `"gpt-4o-mini-transcribe"`: gpt-4o-mini-transcribe 모델용 프롬프트 (배열 형태)
-      - `"gemini-2.0-flash"`: gemini-2.0-flash 모델용 프롬프트 (배열 형태)
-      - `"gemini-2.5-flash"`: gemini-2.5-flash 모델용 프롬프트 (배열 형태)
+      - 전사 카탈로그의 Gemini 모델 5종은 같은 기본 지침을 쓴다. 발화 또는 화자가 바뀌면 구간을 나누고, 파일 시작 기준 시작·종료 시각과 화자·비언어음을 표시하도록 요청한다.
     - `transcriptSummaryPrompt`: 녹취 요약 프롬프트 (배열 형태)
       - STT 원문을 회의록으로 정리하는 상세한 지침
       - 단어 리스트를 참고한 오타 수정
@@ -121,7 +102,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 통계 화면은 요청 모델 ID로 단가를 찾아 비용을 추정한다. 2026-11-24 기준 가격표에는 OpenAI 61개와 Gemini 15개 항목이 있다. 기능별 선택지는 `models.json`에서 관리한다. [전체 단가표](../src/model-pricing.json)
 
 - `_meta.asOf`, `currency`, `basis`, `sources`에 기준일·통화·요금 기준·공식 출처를 기록한다.
-- `inputPerK`, `outputPerK`, `audioPerK`는 1,000토큰당 USD, OpenAI 파일 전사의 `inputPerMinute`는 분당 USD다. 예를 들어 `gpt-transcribe`의 분당 단가는 $0.0045다.
+- `inputPerK`, `outputPerK`, `audioPerK`는 1,000토큰당 USD, 과거 OpenAI 파일 전사 기록의 `inputPerMinute`는 분당 USD다. 예를 들어 `gpt-transcribe`의 분당 단가는 $0.0045다.
 - `gemini-3.1-pro-preview`는 입력 200,000토큰 이하에서 `under200k`(입력 $0.002, 출력 $0.012), 초과 시 `over200k`(입력 $0.004, 출력 $0.018)를 적용한다. 기존 모델 항목은 이전 사용 기록의 비용 계산에도 쓰인다.
 
 아래는 공급자별 항목 예시다.
@@ -175,7 +156,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 
 ## data.json
 
-사용자 설정 및 플러그인 데이터 - 설정 탭에서 관리되는 모든 설정값
+V1 사용자 설정 파일이다. 현재 설정은 `data-v2.json`에 저장한다.
 
 ### 스키마 정보
 - `settingsSchemaVersion`: 설정 스키마 버전 (string, 현재: "2.0.0")
@@ -221,12 +202,12 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 - `recordingDir`: 녹음 파일 저장 디렉토리 (string, 기본: "")
 - `saveTranscriptAndRefineToNewNote`: 녹취 결과를 새 노트로 저장 여부 (boolean, 기본: true)
 - `addLinkToDailyNotes`: Daily Notes에 회의록 링크 추가 여부 (boolean, 기본: true)
-- `recordingUnit`: 녹음 단위 초 (number, 기본: 15)
+- `recordingUnit`: 녹음 파일 길이(분, 기본 15)
 - `recordingLanguage`: 녹취 언어 코드 (string, 기본: "ko-KR")
 
 **음성 인식 및 요약 설정**
 - `sttModel`: 음성 인식 모델 (string, 기본: "" → `models.json`의 `sttModel.default`에서 자동 설정)
-- `sttPrompt`: 모델 키별 커스텀 프롬프트 맵 (record<string,string>, 기본 키: `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `gemini-2.0-flash`, `gemini-2.5-flash`)
+- `sttPrompt`: 선택한 전사 모델의 단일 프롬프트 (string, 기본: "")
 - `transcriptSummaryModel`: 녹취 요약 모델 (string, 기본: "" → `models.json`의 `transcriptSummaryModel.default`에서 자동 설정)
 - `transcriptSummaryPrompt`: 녹취 요약 프롬프트 (string, 기본: "" → `prompts.json`의 `ko.transcriptSummaryPrompt`에서 자동 설정)
 - `refineSummary`: 요약 정제 사용 여부 (boolean, 기본: true)
@@ -353,15 +334,18 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 새로운 통합 설정 구조 - `PluginSettingsV2` 클래스로 관리되는 차세대 설정 시스템
 
 ### 스키마 정보
-- `schemaVersion`: 설정 스키마 버전 (string, 현재: "2.0.1")
+- `schemaVersion`: 설정 스키마 버전 (string, 현재 "2.0.3")
 
 ### 섹션별 설정 구조
 
 #### 1. Common 섹션 (`common`)
 **핵심 API 설정**
-- `openaiApiKey`: OpenAI API 키 (string, 기본: "")
-- `openaiApiEndpoint`: OpenAI API 엔드포인트 (string, 기본: "")
-- `googleApiKey`: Google Gemini API 키 (string, 기본: "")
+- `useGenAiPat`은 공용 PAT 사용 여부다. 기본값은 `false`다.
+- `genAiPat`에는 공용 PAT를 저장한다. 기본값은 빈 문자열이다.
+- `genAiGatewayUrl`은 GenAI GW에 입력한 HTTPS 주소다(기본값 `""`). 사용자 정보, 쿼리, 프래그먼트는 허용하지 않는다. 요청 시 앞뒤 공백과 끝의 `/`를 제거하고 경로 접두사는 유지한다.
+- `geminiProject`는 Gemini PAT 요청에 쓰는 Google Cloud 프로젝트 ID다(기본값 `""`). 영문 소문자로 시작하는 6~30자의 소문자·숫자·하이픈 조합이며 하이픈으로 끝날 수 없다.
+- `openaiApiKey`와 `googleApiKey`는 공급자 키다. 기본값은 빈 문자열이다. 기존 Google Cloud Speech 요청도 계속 `googleApiKey`를 사용한다.
+- PAT 모드에서는 두 공급자 모두 지정한 게이트웨이를 사용한다. 끄면 각 키로 공개 API에 직접 연결한다. 숨긴 값도 저장한다.
 
 **Confluence 연동 설정**
 - `useConfluenceAPI`: Confluence API 사용 여부 (boolean, 기본: true)
@@ -407,17 +391,12 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
   - 활성화 시 `YYYY/YYYY-MM/YYYY-MM-DD (Day)` 형식의 계층 폴더 구조 생성
 - `saveTranscriptAndRefineToNewNote`: 녹취 결과를 새 노트로 저장 여부 (boolean, 기본: true)
 - `addLinkToDailyNotes`: Daily Notes에 회의록 링크 추가 여부 (boolean, 기본: true)
-- `recordingUnit`: 녹음 단위 초 (number, 기본: 15)
+- `recordingUnit`: 녹음 파일 길이(분, 기본 15)
 - `recordingLanguage`: 녹취 언어 코드 (string, 기본: "ko-KR")
 
 **음성 인식 및 요약 설정**
-- `sttModel`: 음성 인식 모델 (string, 기본: "" → `models.json`의 `sttModel.default`에서 자동 설정)
-- `sttPrompt`: 모델별 음성 인식 프롬프트 (object, 기본: {}). gemini- 접두사 모델은 모두 프롬프트 입력 가능
-  - `"gpt-4o-transcribe"`: gpt-4o-transcribe 모델용 프롬프트 (string, V1에서 마이그레이션된 값)
-  - `"gpt-4o-mini-transcribe"`: gpt-4o-mini-transcribe 모델용 프롬프트 (string, 기본: "")
-  - `"gemini-2.0-flash"`: gemini-2.0-flash 모델용 프롬프트 (string, 기본: "" → `prompts.json`에서 자동 설정)
-  - `"gemini-2.5-flash"`: gemini-2.5-flash 모델용 프롬프트 (string, 기본: "" → `prompts.json`에서 자동 설정)
-  - `"gemini-3-flash-preview"`: gemini-3-flash-preview 모델용 프롬프트 (string, 기본: "" → `prompts.json`에서 자동 설정)
+- `sttModel`은 Gemini 전사 모델 ID다. 기본값은 `gemini-3.8-flash`다.
+- `sttPrompt`는 모델 ID별 사용자 문구를 문자열로 저장한다. 배포 기본값은 `prompts.json`에서 읽는다.
 - `transcriptSummaryModel`: 녹취 요약 모델 (string, 기본: "" → `models.json`의 `transcriptSummaryModel.default`에서 자동 설정)
 - `transcriptSummaryPrompt`: 녹취 요약 프롬프트 (string, 기본: "" → `prompts.json`의 `ko.transcriptSummaryPrompt`에서 자동 설정)
 - `refineSummary`: 요약 정제 사용 여부 (boolean, 기본: true)
@@ -456,7 +435,9 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 - `testUrl`: 테스트용 URL (string, 기본: "")
 - `autoUpdateInterval`: 자동 업데이트 주기 (number, 기본: 86400000)
 - `updateBaseUrl`은 `data-v2.json`에서 직접 설정하는 선택 항목이다. Summar가 설정을 저장할 때 파일에 있는 값을 보존한다. 값이 없거나 공백이면 기본 URL `https://github.com/mcgabby/Summar/releases/latest/download`을 사용한다. 지정한 서버에서 유효한 `manifest.json`을 가져오지 못하면 기본 URL에서 한 번 더 조회한다. 자동·수동 업데이트 모두 버전 확인에 성공한 서버에서 `summar.zip`을 내려받는다.
-- `settingHelper`: Setting Helper 내 상태 저장 (string, 기본: "")
+- `settingHelper`: `summar_common.json` 주소(string, 기본: `""`). 비어 있으면 기본 URL을 사용하며 제한 시간은 2초다.
+  - 파일의 `common.openaiApiEndpoint`(예: `https://gateway.example`)는 GenAI GW 추천 주소다. 유효한 주소를 선택해 적용하면 `genAiGatewayUrl`에 저장하고, 선택 항목인 `common.geminiProject`(예: `example-project`)도 유효하면 함께 저장한다.
+  - 프로젝트가 비어 있으면 첫 Gemini PAT 요청이 파일에서 프로젝트만 읽어 저장한다. 동시 요청은 조회를 공유하며 실패하면 다음 요청에서 다시 시도한다. 주소는 자동으로 변경하지 않는다.
 
 ### V1→V2 마이그레이션
 
@@ -467,11 +448,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 - `selectedDeviceId_*` → `recording.selectedDeviceId` 객체
 
 **단일 값을 객체로 변환:**
-- `sttPrompt` → `recording.sttPrompt` 객체
-  - V1의 `sttPrompt` 값은 `recording.sttPrompt["gpt-4o-transcribe"]`로 마이그레이션
-  - `recording.sttPrompt["gpt-4o-mini-transcribe"]`는 빈 문자열로 초기화
-  - `recording.sttPrompt["gemini-2.0-flash"]`는 `prompts.json`의 기본값으로 설정
-  - `recording.sttPrompt["gemini-2.5-flash"]`는 `prompts.json`의 기본값으로 설정
+- V1의 단일 `sttPrompt`는 Gemini 모델을 선택한 경우에만 해당 모델 키 아래에 저장한다.
 
 **섹션별 재구성:**
 - 기존 flat 구조를 7개 섹션으로 분류
@@ -480,11 +457,19 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 
 ### 자동 초기화 및 보완 시스템
 
-**V2 설정 로드 시 자동 보완:**
-- `defaultPrompts.sttPrompt`에 존재하는 모든 모델에 대해 누락된 프롬프트 자동 추가
-- 기존 설정값이 비어있거나 존재하지 않는 경우에만 기본값 적용
-- 변경사항이 발생한 경우 자동으로 `data-v2.json`에 저장
-- 로그를 통해 추가된 프롬프트 정보 확인 가능
+**2.0.3 연결 설정 이전**
+
+1.3.5 이하에서 저장한 V1 및 V2 `2.0.0`~`2.0.2` 설정을 한 번에 `2.0.3`으로 이전한다. 기존 `2.0.3` 설정에 연결 이전을 반복하지 않는다.
+
+- `ck-`로 시작하는 키는 PAT다. OpenAI PAT가 우선이며 `openaiApiEndpoint`가 비었거나 공개 OpenAI 주소이면 `genAiGatewayUrl`을 비워 두고, 그 외에는 기존 주소를 옮긴다. Google 키만 PAT이면 `geminiApiEndpoint`만 옮기고 없으면 비워 둔다. PAT는 공급자 키에서 지우고 공용 PAT 모드를 켠다. 게이트웨이 주소가 비어 있어도 PAT가 있으면 텍스트 모델을 이전한다.
+- PAT가 없으면 직접 연결한다. 일반 Gemini 키는 항상 유지한다. 일반 OpenAI 키는 주소가 비었거나 HTTPS 호스트가 `api.openai.com` 또는 그 하위 도메인인 경우에만 유지한다. 기존 주소는 삭제한다.
+
+**모델과 전사 프롬프트 이전**
+
+1. 카탈로그에 남아 있는 모델 선택은 유지하고, 빈 선택에는 카탈로그 기본값을 적용한다.
+2. 인증 정보와 무관하게 OpenAI 전사 및 지원이 끝난 Gemini 전사는 `gemini-3.8-flash`로 바꾼다. 이전한 연결에 키가 있으면 텍스트는 기존 공급자의 후보로 이전한다. OpenAI는 `gpt-6-luna`, Gemini는 회의 요약·정제에서 `gemini-4-hydrogen`, 웹·커스텀·대화에서 `gemini-3.5-flash`를 사용한다.
+3. OpenAI 전사 프롬프트 키는 삭제한다. Gemini의 이전 배포 문구는 새 기본값으로 교체한다. 대상 키가 없을 때만 이전 모델의 사용자 문구를 이어받으며, 직접 비운 문구는 그대로 둔다. 설치된 프롬프트 파일에 활성 모델의 문구가 없으면 플러그인에 포함된 기본값을 사용한다.
+4. 활성 모델에 빠진 프롬프트 키를 연결 설정과 함께 저장한다. 변경이 없으면 다음 시작 시 쓰지 않는다.
 
 #### 호환성 보장
 - V1 `data.json` 존재 시 자동 마이그레이션 실행

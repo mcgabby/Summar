@@ -7,6 +7,7 @@
 ## Features
 
 - **Audio (Meeting/Recording) Summarization**: Transcribe and summarize audio files or live recordings
+- **AI authentication**: OpenAI and Gemini connect directly with separate keys by default. To share a PAT, enable **use GenAI PAT** in Common Settings, enter the PAT, and type a trusted HTTPS address in **GenAI GW** or apply it in Setting Helper. Gemini saves `common.geminiProject` from `summar_common.json` on first use if needed. This lookup never changes the gateway. Switching modes keeps hidden credentials.
 - **Web Page Summarization**: Summarize web content via URL input or context menu
 - **PDF Summarization**: Convert and summarize PDF files to Markdown
 - **Confluence Integration**: Upload summaries directly to Confluence wiki
@@ -53,6 +54,8 @@ npm install
 ```bash
 npm run build
 ```
+
+The build packages the runtime files in `dist/summar.zip`. To stage a test update, set `updateBaseDirectory` in `src/manifest.json` to a local directory. The build copies the ZIP there first, followed by `manifest.json`. Configure the test vault to fetch updates from the server that serves those files. [Test vault setup](docs/user-manual.md#testing-plugin-updates)
 
 #### 3. Copy to Obsidian plugin folder  
 Copy the build output to your Obsidian plugins directory and enable Summar in Obsidian.
@@ -199,3 +202,4 @@ Architecture overview for unified calendar scheduling support:
 - **2026-02-19**: Unified calendar scheduling to support both CalDAV and Google Calendar with `calendarType` setting
 - **2026-02-19**: Renamed Zoom-specific settings to video-meeting-agnostic names and consolidated schema migration to v2.0.2
 - **1.3.6 (unreleased)** — Set a per-vault plugin update source, select Gemini 3.1 Pro Preview for web summaries, transcript summaries and custom commands, and estimate API costs using the November 24 pricing catalog. [Update instructions](docs/user-manual.md#testing-plugin-updates)
+- **Unreleased** — Upgrades from 1.3.5 or earlier move OpenAI and retired Gemini transcription selections to `gemini-3.8-flash`. Meeting summary and refinement default to `gemini-4-hydrogen`. Common Settings supports a shared GenAI PAT.

@@ -3,9 +3,10 @@ import { PluginSettings, ModelCategory, ModelInfo, ModelData, PromptData, LangPr
 import { SummarDebug, extractDomain, parseHotkey } from "./globals";
 import { PluginSettingsV2 } from "./pluginsettingsv2";
 import bundledModels from "./models.json";
-import { defaultTextModel, isModelCatalog, migrateTextModels } from "./model-selection";
+import bundledPrompts from "./prompts.json";
+import { migrateSttPrompts } from "./stt-prompt-migration";
+import { isModelCatalog, migrateSttModel, migrateTextModels } from "./model-selection";
 import { initializeSettings } from "./settings-startup";
-import { filterGeminiGatewayModels } from "./gemini-model-filter";
 import { PluginUpdater } from "./pluginupdater";
 import { SummarView } from "./view/SummarView"
 import { SummarSettingsTab } from "./summarsettingtab";
@@ -1006,7 +1007,7 @@ export default class SummarPlugin extends Plugin {
 
     // V1 설정 마이그레이션 완료 후 V2로 마이그레이션
     SummarDebug.log(1, "Starting migration from V1 to V2");
-    await this.settingsv2.migrateFromV1(settings, this.defaultPrompts);
+    await this.settingsv2.migrateFromV1(settings);
 
     return true;
   }
@@ -1014,6 +1015,7 @@ export default class SummarPlugin extends Plugin {
   private prepareSettings(catalogLoaded: boolean): boolean {
     const { web, pdf, recording } = this.settingsv2;
     let changed = catalogLoaded && migrateTextModels(this.settingsv2, this.modelsJson);
+    if (migrateSttModel(this.settingsv2, this.modelsJson)) changed = true;
     const fill = (current: string | undefined, fallback: string, set: (value: string) => void) => {
       if (!current && fallback) {
         set(fallback);
@@ -1025,16 +1027,13 @@ export default class SummarPlugin extends Plugin {
     fill(pdf.pdfModel, this.getEffectiveModel("pdfModel", ""), (value) => pdf.pdfModel = value);
     fill(recording.transcriptSummaryModel, this.getEffectiveModel("transcriptSummaryModel", ""),
       (value) => recording.transcriptSummaryModel = value);
-    fill(recording.sttModel, this.getDefaultModel("sttModel"), (value) => recording.sttModel = value);
     fill(web.webPrompt, this.defaultPrompts.webPrompt, (value) => web.webPrompt = value);
     fill(pdf.pdfPrompt, this.defaultPrompts.pdfPrompt, (value) => pdf.pdfPrompt = value);
     fill(recording.transcriptSummaryPrompt, this.defaultPrompts.transcriptSummaryPrompt,
       (value) => recording.transcriptSummaryPrompt = value);
     fill(recording.refineSummaryPrompt, this.defaultPrompts.refineSummaryPrompt,
       (value) => recording.refineSummaryPrompt = value);
-    for (const [id, prompt] of Object.entries(this.defaultPrompts.sttPrompt)) {
-      fill(recording.sttPrompt[id]?.trim(), prompt, (value) => recording.sttPrompt[id] = value);
-    }
+    if (migrateSttPrompts(recording, this.modelsJson, this.defaultPrompts.sttPrompt)) changed = true;
     return changed;
   }
 
@@ -1060,7 +1059,7 @@ export default class SummarPlugin extends Plugin {
   }
 
   getEffectiveModel(category: ModelCategory, selected: string): string {
-    return selected || defaultTextModel(this.modelsJson, category, this.settingsv2.common);
+    return selected || this.getDefaultModel(category);
   }
 
   getModelsByCategory(category: ModelCategory): ModelInfo {
@@ -1076,9 +1075,7 @@ export default class SummarPlugin extends Plugin {
   }
 
   getAllModelKeyValues(category: ModelCategory): Record<string, string> {
-    const models = this.getModelsByCategory(category);
-    const endpoint = this.settingsv2.common.geminiApiEndpoint?.trim();
-    return endpoint ? filterGeminiGatewayModels(category, models) : { ...models };
+    return { ...this.getModelsByCategory(category) };
   }
 
   async loadPromptsFromFile(): Promise<void> {
@@ -1099,10 +1096,11 @@ export default class SummarPlugin extends Plugin {
         this.defaultPrompts.webPrompt = promptData.default_prompts.ko.webPrompt.join("\n");
         this.defaultPrompts.pdfPrompt = promptData.default_prompts.ko.pdfPrompt.join("\n");
         
-        // sttPrompt는 이제 객체 형태로 처리
+        const bundledStt: Record<string, string[]> = bundledPrompts.default_prompts.ko.sttPrompt;
         this.defaultPrompts.sttPrompt = {};
-        for (const [modelKey, promptArray] of Object.entries(promptData.default_prompts.ko.sttPrompt)) {
-          this.defaultPrompts.sttPrompt[modelKey] = promptArray.join("\n");
+        for (const modelKey of this.getModelKeysByCategory("sttModel")) {
+          const lines = promptData.default_prompts.ko.sttPrompt?.[modelKey] ?? bundledStt[modelKey];
+          if (lines) this.defaultPrompts.sttPrompt[modelKey] = lines.join("\n");
         }
         
         this.defaultPrompts.transcriptSummaryPrompt = promptData.default_prompts.ko.transcriptSummaryPrompt.join("\n");
@@ -1114,10 +1112,6 @@ export default class SummarPlugin extends Plugin {
         }
         if (!this.settings.pdfPrompt) {
           this.settings.pdfPrompt = this.defaultPrompts.pdfPrompt;
-        }
-        if (!this.settings.sttPrompt) {
-          // V1 호환성을 위해 gpt-4o-transcribe 값을 사용
-          this.settings.sttPrompt = this.defaultPrompts.sttPrompt["gpt-4o-transcribe"] || "";
         }
         if (!this.settings.transcriptSummaryPrompt) {
           this.settings.transcriptSummaryPrompt = this.defaultPrompts.transcriptSummaryPrompt;
