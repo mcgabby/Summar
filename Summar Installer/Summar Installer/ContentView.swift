@@ -226,6 +226,46 @@ struct ContentView: View {
         }
     }
 
+    private func downloadFailedMessage(statusCode: Int) -> [String] {
+        switch currentLocale {
+        case "ko":
+            return [
+                "❌ 플러그인 다운로드 실패 (HTTP \(statusCode))",
+                "🔧 네트워크 연결을 확인한 후 다시 시도해주세요."
+            ]
+        case "ja":
+            return [
+                "❌ プラグインのダウンロードに失敗しました (HTTP \(statusCode))",
+                "🔧 ネットワーク接続を確認してから、もう一度お試しください。"
+            ]
+        default:
+            return [
+                "❌ Plugin download failed (HTTP \(statusCode))",
+                "🔧 Check your network connection and try again."
+            ]
+        }
+    }
+
+    private func extractionFailedMessage() -> [String] {
+        switch currentLocale {
+        case "ko":
+            return [
+                "❌ 다운로드한 플러그인 파일의 압축을 풀 수 없습니다",
+                "🔧 다시 시도해주세요."
+            ]
+        case "ja":
+            return [
+                "❌ ダウンロードしたプラグインファイルを展開できませんでした",
+                "🔧 もう一度お試しください。"
+            ]
+        default:
+            return [
+                "❌ The downloaded plugin file could not be extracted",
+                "🔧 Please try again."
+            ]
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("🧊 Summar Installer (\(pluginVersion))")
@@ -357,6 +397,10 @@ struct ContentView: View {
                             logMessages.append(contentsOf: swiftRuntimeTimeoutMessage())
                         case .homebrewNotFound:
                             logMessages.append(contentsOf: homebrewNotFoundMessage())
+                        case .downloadFailed(let statusCode):
+                            logMessages.append(contentsOf: downloadFailedMessage(statusCode: statusCode))
+                        case .extractionFailed:
+                            logMessages.append(contentsOf: extractionFailedMessage())
                         }
                     } else {
                         let errorMessage = currentLocale == "ko" ? "❌ 설치 실패: \(error.localizedDescription)" :

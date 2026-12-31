@@ -159,7 +159,11 @@ class InstallerLogic {
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
 
         log("🌐 Downloading plugin...")
-        let (data, _) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        // URLSession reports HTTP errors as success, so an error page would be saved as the ZIP
+        if let status = (response as? HTTPURLResponse)?.statusCode, !(200...299).contains(status) {
+            throw InstallerError.downloadFailed(statusCode: status)
+        }
         try data.write(to: zipPath)
         log("✅ ZIP downloaded to \(zipPath.path)")
 
@@ -171,6 +175,9 @@ class InstallerLogic {
         archiveTool.arguments = ["-o", zipPath.path, "-d", extractedPath.path]
         try archiveTool.run()
         archiveTool.waitUntilExit()
+        guard archiveTool.terminationStatus == 0 else {
+            throw InstallerError.extractionFailed
+        }
         log("✅ Unzipped to \(extractedPath.path)")
 
         var installedVaults: [String] = []
@@ -376,6 +383,8 @@ enum InstallerError: Error, LocalizedError {
     case swiftRuntimeInstallationFailed
     case swiftRuntimeInstallationTimeout
     case homebrewNotFound
+    case downloadFailed(statusCode: Int)
+    case extractionFailed
     
     var errorDescription: String? {
         switch self {
@@ -385,6 +394,10 @@ enum InstallerError: Error, LocalizedError {
             return "Swift runtime installation timed out. Please install Xcode Command Line Tools manually."
         case .homebrewNotFound:
             return "Neither Xcode Command Line Tools nor Homebrew found. Please install one of them first.\n\nTo install Xcode Command Line Tools: xcode-select --install\nTo install Homebrew: /bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+        case .downloadFailed(let statusCode):
+            return "Plugin download failed (HTTP \(statusCode)). Please try again later."
+        case .extractionFailed:
+            return "The downloaded plugin file could not be extracted. Please try again."
         }
     }
 }
