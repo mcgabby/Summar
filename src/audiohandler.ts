@@ -1,54 +1,93 @@
 import { resolveGenAiConnection, type GenAiProvider } from "./genai-connection";
 import { genAiConnectionError } from "./genai-text";
+import { ensureGeminiProject } from "./setting-helper-config";
+import { markEmptyCaptions } from "./gemini-transcript";
+import { missingCue, inspectCues, partialWarning, transcriptionHeading } from "./partial-transcript";
+import { removeEmptyDirectory } from "./remove-empty-directory";
+import { sttText } from "./stt-text";
 import { TFile, TFolder, normalizePath, RequestUrlParam } from "obsidian";
 import SummarPlugin from "./main";
 import { SummarDebug, SummarRequestUrl, SummarViewContainer, showSettingsTab, getAvailableFilePath, sanitizeFileName } from "./globals";
 import { SummarAI } from "./summarai";
-import { get } from "http";
+import { EmptyTranscriptionError, processInOrder, TranscriptionJob, transcriptionErrorMessage } from "./transcription-job";
+import { decodeSpeech, segmentationVersion, speechRanges, fileCueValidator, formatCue, validateSrt, waveChunk } from "./stt-segments";
+import { openAiSttModel } from "./stt-models";
+
+type SttOptions = { model: string; language: string; prompt: string; vocabulary: string; endpoint: string };
+type SourceFile = { file: File; fileName: string };
 
 export class AudioHandler extends SummarViewContainer {
-	private sttPrompt: string ='';
 
 	constructor(plugin: SummarPlugin) {
 		super(plugin);
 	}
 
-	async sendAudioData(files: FileList | File[], givenFolderPath: string = ""): Promise<{ transcriptedText: string, newFilePath: string }> {
-		// Only show the audio files that will actually be sent
-		const fileArray = Array.from(files);
-		const audioFiles = fileArray.filter(file =>
-			file.type.startsWith("audio/") ||
-			file.name.toLowerCase().endsWith(".mp3") ||
-			file.name.toLowerCase().endsWith(".wav") ||
-			file.name.toLowerCase().endsWith(".ogg") ||
-			file.name.toLowerCase().endsWith(".m4a") ||
-			file.name.toLowerCase().endsWith(".webm")
-		);
-		const fileNames = audioFiles.map(f => (f as any).webkitRelativePath || f.name).join("\n");
-		this.initOutputRecord("transcript");
-
-		this.updateOutputText(`Audio files to be sent:\n${fileNames}\n\nConverting audio to text using [${this.plugin.settingsv2.recording.sttModel}] ...`);
-
-		let audioList = "";
-		let transcriptedText = "";
-
-		const { sttModel } = this.plugin.settingsv2.recording;
-		const connection = this.sttConnection(sttModel);
-		if (!connection.key) {
-			SummarDebug.Notice(0, genAiConnectionError(this.sttProvider(sttModel), connection.usePat, connection.url));
-			return { transcriptedText: "", newFilePath: "" };
+	async prepareTranscription() {
+		const model = this.plugin.settingsv2.recording.sttModel;
+		if (!model) throw new Error(sttText("choose"));
+		const provider = this.sttProvider(model);
+		try {
+			if (provider === "gemini") await ensureGeminiProject(this.plugin);
+			if (model !== this.plugin.settingsv2.recording.sttModel) throw new Error(sttText("changedEndpoint"));
+			const connection = this.sttConnection(model);
+			if (!connection.key) throw new Error(genAiConnectionError(provider, connection.usePat, connection.url));
+			return { options: this.sttOptions(), connection };
+		} catch (error) {
+			SummarDebug.Notice(0, error.message);
+			throw error;
 		}
+	}
 
-		// Convert FileList to an array
-		const fileArray2 = Array.from(files);
+	async sendAudioData(files: FileList | File[], givenFolderPath: string = ""): Promise<{ transcriptedText: string, newFilePath: string }> {
+		const { options, connection } = await this.prepareTranscription();
+		const checkConnection = () => {
+			const current = this.sttConnection(options.model);
+			if (current.cacheId !== connection.cacheId || current.key !== connection.key || current.url !== connection.url) {
+				throw new Error(sttText("changedEndpoint"));
+			}
+		};
+		const sortedFiles = Array.from(files).filter(isAudioFile).sort((a, b) =>
+			(a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name));
+		if (!sortedFiles.length) throw new Error(sttText("noAudio"));
+		if (new Set(sortedFiles.map(file => file.name)).size !== sortedFiles.length) {
+			throw new Error(sttText("duplicateNames"));
+		}
+		const job = await TranscriptionJob.open(this.plugin.app.vault.adapter,
+			this.plugin.PLUGIN_DIR + "/stt-jobs", givenFolderPath ? "vault:" + givenFolderPath : "upload:" + this.plugin.settingsv2.recording.recordingDir,
+			sortedFiles, [segmentationVersion, options]);
+		try {
+			this.initOutputRecord("transcript");
+			this.startTimer();
+			this.updateOutputText(sortedFiles.map(file => file.name).join("\n"));
+			return await this.processAudioFiles(sortedFiles, givenFolderPath, options, job, checkConnection);
+		} catch (error) {
+			this.updateOutputText(String(error));
+			throw error;
+		} finally {
+			job.close();
+			this.stopTimer();
+		}
+	}
 
-		// Sort files by their relative path (webkitRelativePath if available, otherwise file name)
-		const sortedFiles = fileArray2.sort((a, b) => {
-			const pathA = (a as any).webkitRelativePath || a.name;
-			const pathB = (b as any).webkitRelativePath || b.name;
-			return pathA.localeCompare(pathB);
-		});
+	private sttOptions(): SttOptions {
+		const { recording } = this.plugin.settingsv2;
+		const model = recording.sttModel || this.plugin.getDefaultModel("sttModel");
+		return { model, language: recording.recordingLanguage || "", prompt: recording.sttPrompt[model] || this.plugin.defaultPrompts?.sttPrompt[model] || "",
+			vocabulary: recording.customVocabulary || "",
+			endpoint: this.sttConnection(model).cacheId };
+	}
 
+	private sttProvider(model: string): GenAiProvider {
+		if (/google/i.test(model)) return "google-speech";
+		return /gemini/i.test(model) ? "gemini" : "openai";
+	}
+
+	private sttConnection(model: string) {
+		return resolveGenAiConnection(this.plugin.settingsv2.common, this.sttProvider(model), "transcription", model);
+	}
+
+	private async processAudioFiles(sortedFiles: File[], givenFolderPath: string, options: SttOptions, job: TranscriptionJob, checkConnection: () => void) {
+		let audioList = "";
 		// Calculate the common folder path
 		let folderPath = "";
 		let noteFilePath = "";
@@ -77,174 +116,23 @@ export class AudioHandler extends SummarViewContainer {
 		SummarDebug.log(1, `sendAudioData - noteFilePath: ${noteFilePath}`);
 		SummarDebug.log(1, `Number of sorted files: ${sortedFiles.length}`);
 
-		// 임시로 파일들을 저장할 정보를 수집 (나중에 폴더명 변경 후 실제 저장)
-		const filesToSave: { file: File; fileName: string; }[] = [];
-		
-		for (const [index, file] of sortedFiles.entries()) {
-			const filePath = (file as any).webkitRelativePath || file.name;
-			SummarDebug.log(1, `File ${index + 1}: ${filePath}`);
-			if (isAudioFile(file)) {
-				filesToSave.push({ file, fileName: file.name });
+		const filesToSave: SourceFile[] = sortedFiles.map(file => ({ file, fileName: file.name }));
+		if (!givenFolderPath) {
+			for (const file of sortedFiles) {
+				await this.checkExistingAudio(normalizePath(noteFilePath + "/" + file.name), file);
 			}
 		}
-
-		this.startTimer()
-
-		// Process files in parallel
-		const handler = this;
-		// 최대 동시 요청 개수
-		const MAX_CONCURRENT = 2;
-
-		// Promise pool로 동시 transcription 제한 (stock 현상 없는 안전한 패턴)
-		async function runWithConcurrencyLimit(tasks: (() => Promise<any>)[], limit: number): Promise<any[]> {
-			const results: any[] = [];
-			let next = 0;
-			let active = 0;
-			return new Promise((resolve, reject) => {
-				function runNext() {
-					if (next >= tasks.length && active === 0) {
-						resolve(results);
-						return;
-					}
-					while (active < limit && next < tasks.length) {
-						const current = next++;
-						active++;
-						tasks[current]().then((result) => {
-							results[current] = result;
-							active--;
-							runNext();
-						}).catch(reject);
-					}
-				}
-				runNext();
-			});
-		}
-
-		// transcriptionPromises를 함수 배열로 변경
-		const transcriptionTasks = filesToSave.map((fileInfo) => async () => {
-			const { file, fileName } = fileInfo;
-			const audioFilePath = normalizePath(`${noteFilePath}/${fileName}`);
-			SummarDebug.log(1, `audioFilePath: ${audioFilePath}`);
-			const match = fileName.match(/_(\d+)s\.(webm|wav|mp3|ogg|m4a)$/); // find
-			const seconds = match ? parseInt(match[1], 10) : 0; // convert to seconds
-
-			// 재시도 로직 래퍼
-			async function transcribeWithRetry() {
-				let lastError = null;
-				for (let attempt = 1; attempt <= 3; attempt++) {
-					try {
-						// if (this.plugin.settings.sttModel === "gemini-2.0-flash") {
-						if (this.plugin.settingsv2.recording.sttModel.toLowerCase().includes("gemini")) {
-							const { base64, mimeType } = await this.readFileAsBase64(audioFilePath);
-							const blob = file.slice(0, file.size, file.type);
-							const duration = await getAudioDurationFromBlob(blob, fileName);
-							SummarDebug.log(1, `==========\nsendAudioData() - file: ${fileName}, duration: ${duration} seconds`);
-							const transcript = await this.callGeminiTranscription(base64, mimeType, duration) || "";
-							SummarDebug.log(3, transcript);
-							SummarDebug.log(1, 'seconds: ', seconds);
-							const strContent = this.adjustSrtTimestamps(transcript, seconds);
-							return strContent;
-						} else if (this.plugin.settingsv2.recording.sttModel && this.plugin.settingsv2.recording.sttModel.toLowerCase().includes("google")) {
-							const ext = fileName.split(".").pop()?.toLowerCase();
-							const encoding = this.getEncodingFromExtension(ext);
-							const { base64: audioBase64 } = await this.readFileAsBase64(audioFilePath);
-							const transcript = await this.callGoogleTranscription(audioBase64, encoding as string);
-							return transcript || "";
-						} else {
-							const blob = file.slice(0, file.size, file.type);
-							const { body: finalBody, contentType } = await this.buildMultipartFormData(blob, fileName, file.type);
-							const duration = await getAudioDurationFromBlob(blob, fileName);
-
-							SummarDebug.log(1, `==========\nsendAudioData() - file: ${fileName}, duration: ${duration} seconds`);
-
-							const data = await this.callWhisperTranscription(finalBody, contentType, duration);
-							// SummarDebug.log(1, `sendAudioData() - 1st response data: ${JSON.stringify(data)}`);							
-
-							// 응답 확인
-							if (!data.segments || data.segments.length === 0) {
-								SummarDebug.log(1, `No transcription segments received for file: ${fileName}`);
-								if (data.text && data.text.length > 0) {
-									return data.text;
-								} else {
-									SummarDebug.log(1, `No transcription text received for file: ${fileName}`);
-									return "";
-								}
-							}
-
-							SummarDebug.log(3, data);
-							// SRT 포맷 변환
-							const srtContent = data.segments
-								.map((segment: any, index: number) => {
-									const start = formatTime(segment.start + seconds);
-									const end = formatTime(segment.end + seconds);
-									const text = segment.text.trim();
-
-									// return `${index + 1}\n${start} --> ${end}\n${text}\n`;
-									return `${start} --> ${end}\n${text}\n`;
-								})
-								.join("");
-
-							return srtContent;
-						}
-					} catch (error: any) {
-						lastError = error;
-						// 503 에러만 재시도, 그 외는 바로 break
-						if (error && (error.status === 503 || (error.message && error.message.includes("503")))) {
-							SummarDebug.error(1, `503 error on attempt ${attempt} for file ${fileName}, retrying...`, error);
-							if (attempt < 3) await new Promise(res => setTimeout(res, 1000 * attempt));
-							continue;
-						} else {
-							SummarDebug.error(1, `Error processing file ${fileName}:`, error);
-							break;
-						}
-					}
-				}
-				SummarDebug.error(1, `Failed to transcribe file ${fileName} after 3 attempts. Last error:`, lastError);
-				this.stopTimer();
-				return { __isTranscribeError: true, error: lastError };
+		const limit = options.model === openAiSttModel ? 1 : 2;
+		const texts = await processInOrder(sortedFiles, limit, async (file, index) => {
+			try {
+				checkConnection();
+				return await job.remember("file-" + index, () => this.transcribeFile(file, index, options, job, checkConnection));
+			} catch (error) {
+				throw new Error(file.name + ": " + transcriptionErrorMessage(error));
 			}
-			// 실제 호출
-			return await transcribeWithRetry.call(this);
 		});
-
-		// Wait for all transcriptions to complete
-		const transcriptions = await runWithConcurrencyLimit(transcriptionTasks, MAX_CONCURRENT);
-
-        // 실패 파일 정보 수집
-        const failedFiles: { name: string, error: any }[] = [];
-        filesToSave.forEach((fileInfo, idx) => {
-            const t = transcriptions[idx];
-            const isEmpty = (typeof t === 'string') ? t.trim() === "" : !t;
-            if (!t || isEmpty) {
-                if (typeof t === 'object' && t !== null && t.__isTranscribeError) {
-                    failedFiles.push({ name: fileInfo.fileName, error: t.error });
-                } else {
-                    failedFiles.push({ name: fileInfo.fileName, error: null });
-                }
-            }
-        });
-
-        if (failedFiles.length > 0) {
-			this.stopTimer();
-
-            let errorMsg = '\u274C Failed to transcribe some audio files. All files must be processed successfully to proceed.\n';
-            errorMsg += failedFiles.map(f => {
-                let errStr = f.error ? (f.error.status ? `[${f.error.status}] ` : '') + (f.error.message || f.error.toString?.() || f.error) : 'Unknown error';
-                return `- ${f.name}: ${errStr}`;
-            }).join('\n');
-            this.updateOutputText(errorMsg);
-            throw new Error("One or more audio transcriptions failed. Aborting next steps.");
-        }
-
-        // Combine all transcriptions with filename headers
-		transcriptedText = filesToSave
-			.map((fileInfo, idx) => {
-				const header = `----- [${fileInfo.fileName}] ------\n`;
-				const t = transcriptions[idx];
-				// string이 아니면 빈 문자열로 대체
-				return header + (typeof t === "string" ? t : "");
-			})
-			.join("\n");
+		checkConnection();
+		const transcriptedText = texts.map((text, index) => `----- [${sortedFiles[index].name}] ------\n${text}`).join("\n");
 
 		// 미팅 정보가 있는지 확인하고 가져오기 (폴더명 변경 가능성 때문에 baseFilePath는 나중에 계산)
 		let meetingInfoContent = "";
@@ -282,7 +170,7 @@ export class AudioHandler extends SummarViewContainer {
 								originalFolderPath,
 								noteFilePath,
 								folderPath,
-								givenFolderPath
+								givenFolderPath, job
 							);
 							noteFilePath = updatedNoteFilePath;
 							folderPath = updatedFolderPath;
@@ -305,7 +193,7 @@ export class AudioHandler extends SummarViewContainer {
 							originalFolderPath,
 							noteFilePath,
 							folderPath,
-							givenFolderPath
+							givenFolderPath, job
 						);
 						noteFilePath = updatedNoteFilePath;
 						folderPath = updatedFolderPath;
@@ -334,10 +222,12 @@ export class AudioHandler extends SummarViewContainer {
 					await this.plugin.app.vault.adapter.writeBinary(audioFilePath, fileContent);
 					SummarDebug.log(1, `File saved at: ${audioFilePath}`);
 				} catch (error) {
-					SummarDebug.error(1, `Error saving file: ${audioFilePath}`, error);
+					throw new Error(`${sttText("failedSave")} ${audioFilePath}: ${error}`);
 				}
 			} else {
-				SummarDebug.log(1, `File already exists: ${audioFilePath}`);
+				if (!givenFolderPath) {
+					await this.checkExistingAudio(audioFilePath, fileInfo.file);
+				}
 			}
 
 			audioList += `![[${audioFilePath}]]\n`;
@@ -347,31 +237,25 @@ export class AudioHandler extends SummarViewContainer {
 		// 폴더명 변경이 완료된 후 baseFilePath 계산
 		const baseFilePath = normalizePath(`${noteFilePath}/${folderPath}`);
 
-		const existingFile = this.plugin.app.vault.getAbstractFileByPath(`${baseFilePath} transcript.md`);
-		let newFilePath = "";
-		if (existingFile && existingFile instanceof TFile) {
-			// If the file exists, find a new unique filename
-			newFilePath = getAvailableFilePath(baseFilePath, " transcript.md", this.plugin);
-			SummarDebug.log(1, `File already exists. Created new file: ${newFilePath}`);
-		} else {
-			// If the file does not exist, create it
-			newFilePath = `${baseFilePath} transcript.md`;
-			SummarDebug.log(1, `File created: ${newFilePath}`);
-		}
+		const selectPath = () => getAvailableFilePath(baseFilePath, " transcript.md", this.plugin);
 
 		// 미팅 정보를 포함한 transcription 내용 생성
 		let transcriptionContent = "";
 		if (meetingInfoContent) {
-			transcriptionContent = `${meetingInfoContent}\n\n---\n\n## 🎵 Audio Files\n${audioList}\n## 📝 Transcription\n${transcriptedText}`;
+			transcriptionContent = `${meetingInfoContent}\n\n---\n\n## 🎵 Audio Files\n${audioList}\n${transcriptionHeading}\n${transcriptedText}`;
 		} else {
 			// 미팅 정보를 찾지 못한 경우 안내 메시지 추가
 			const noMeetingInfo = `## 📋 Meeting Information\n\n⚠️ **No calendar event found for this recording time**\n\nThis transcription was created without associated calendar information. You can manually add meeting details if needed.\n\n---\n\n`;
-			transcriptionContent = `${noMeetingInfo}## 🎵 Audio Files\n${audioList}\n## 📝 Transcription\n${transcriptedText}`;
+			transcriptionContent = `${noMeetingInfo}## 🎵 Audio Files\n${audioList}\n${transcriptionHeading}\n${transcriptedText}`;
 		}
 
-		await this.plugin.app.vault.create(newFilePath, transcriptionContent);
+		const cues = inspectCues(transcriptedText);
+		const partial = cues.missing > 0 || cues.outside > 0 || cues.invalid > 0;
+		if (partial) transcriptionContent = partialWarning(cues.missing, cues.total, cues.outside, cues.invalid) + transcriptionContent;
 
-		this.pushOutputPrompt(this.sttPrompt);
+		const newFilePath = await job.saveNote(selectPath, transcriptionContent, (path, text) => this.plugin.app.vault.create(path, text));
+
+		this.pushOutputPrompt(options.prompt);
 		this.updateOutputText(transcriptionContent, true);
 		this.setNewNoteName(newFilePath);
 		
@@ -390,17 +274,14 @@ export class AudioHandler extends SummarViewContainer {
 		const recordingDate = this.extractRecordingDateFromPath(folderPath, filesToSave, noteFilePath);
 		await this.plugin.dailyNotesHandler.addMeetingLinkToDailyNote(newFilePath, 'transcript', recordingDate);
 		
-		this.stopTimer();
-		return {transcriptedText, newFilePath};
-
-		function formatTime(seconds: number): string {
-			const hours = Math.floor(seconds / 3600).toString().padStart(2, "0");
-			const minutes = Math.floor((seconds % 3600) / 60).toString().padStart(2, "0");
-			const secs = Math.floor(seconds % 60).toString().padStart(2, "0");
-			const milliseconds = Math.floor((seconds % 1) * 1000).toString().padStart(3, "0");
-	
-			return `${hours}:${minutes}:${secs}.${milliseconds}`;
+		try {
+			await job.cleanup();
+		} catch (error) {
+			// The note is durable. Cleanup must not prevent its caller from summarizing it.
+			SummarDebug.warn(0, "Could not clean up the completed transcription job", error);
 		}
+		const summarySource = partial ? transcriptionContent : transcriptedText;
+		return { transcriptedText: texts.some(text => text.trim()) ? summarySource : "", newFilePath };
 
 		// Helper function to calculate the common folder path
 		function getCommonFolderPath(files: File[]): string {
@@ -426,27 +307,68 @@ export class AudioHandler extends SummarViewContainer {
 			return commonParts.join("/");
 		}
 
-		function getEncodingFromExtension(ext?: string): string | null {
-			switch (ext) {
-			  case "webm": return "WEBM_OPUS";
-			  case "mp3": return "MP3";
-			  case "wav": return "LINEAR16";
-			  case "ogg": return "OGG_OPUS";
-			  case "m4a": return "MP4";
-			  default: return null;
-			}
+	}
+
+	private async checkExistingAudio(path: string, file: File) {
+		const adapter = this.plugin.app.vault.adapter;
+		if (!await adapter.exists(path)) return;
+		const existing = new Uint8Array(await adapter.readBinary(path));
+		const selected = new Uint8Array(await file.arrayBuffer());
+		if (existing.length !== selected.length || !existing.every((byte, i) => byte === selected[i])) {
+			throw new Error(sttText("differentAudio") + ": " + path);
 		}
-
 	}
 
-
-	private sttProvider(model: string): GenAiProvider {
-		if (/google/i.test(model)) return "google-speech";
-		return /gemini/i.test(model) ? "gemini" : "openai";
-	}
-
-	private sttConnection(model: string) {
-		return resolveGenAiConnection(this.plugin.settingsv2.common, this.sttProvider(model), "transcription", model);
+	private async transcribeFile(
+		file: File, index: number, options: SttOptions, job: TranscriptionJob, checkConnection = () => {}
+	) {
+		if (options.model === openAiSttModel) {
+			const { samples, rate } = await decodeSpeech(file);
+			const ranges = await job.remember("ranges-" + index + "-" + rate + "-" + samples.length, async () => speechRanges(samples, rate));
+			const validate = fileCueValidator(samples.length / rate);
+			return job.transcribe(index + "-" + rate + "-" + samples.length, ranges.map(range => {
+				const cue = validate(range.start / rate * 1000, range.end / rate * 1000);
+				return { label: cue.label, run: async () => {
+					if (cue.exclusion) return formatCue(cue, "");
+					const bounded = { start: range.start, end: Math.min(range.end, samples.length) };
+					const part = await this.buildMultipartFormData(waveChunk(samples, bounded, rate), "speech.wav", "audio/wav", options);
+					checkConnection();
+					const response = await this.callWhisperTranscription(part.body, part.contentType, (bounded.end - bounded.start) / rate, options.model);
+					if (response?.error) throw new Error(response.error.message || sttText("invalidResponse"));
+					if (typeof response?.text !== "string") throw new Error(sttText("invalidResponse"));
+					if (!response.text.trim()) throw new EmptyTranscriptionError();
+					return formatCue(cue, response.text) + "\n";
+				} };
+			}));
+		}
+		return job.transcribe(index, [{ label: file.name, run: async () => {
+			const duration = await getAudioDurationFromBlob(file, file.name);
+			checkConnection();
+			if (/gemini|google/i.test(options.model)) {
+				const { base64, mimeType } = await this.readFileAsBase64(file);
+				checkConnection();
+				if (options.model.includes("google")) {
+					const encodings: Record<string, string> = { webm: "WEBM_OPUS", mp3: "MP3", wav: "LINEAR16", ogg: "OGG_OPUS", m4a: "MP4" };
+					return await this.callGoogleTranscription(base64, encodings[file.name.split(".").pop()!.toLowerCase()]) || "";
+				}
+				const text = await this.callGeminiTranscription(base64, mimeType, duration, options) || "";
+				return markEmptyCaptions(text, missingCue);
+			}
+			const part = await this.buildMultipartFormData(file, file.name, file.type, options);
+			checkConnection();
+			const result = await this.callWhisperTranscription(part.body, part.contentType, duration, options.model);
+			if (!result?.segments?.length) {
+				const text = result?.text || "";
+				return hasTimestampLines(text) ? validateSrt(text, duration) : text;
+			}
+			const validate = fileCueValidator(duration);
+			return result.segments.map((segment: { start: number; end: number; text: string }) => {
+				if (typeof segment.start !== "number" || typeof segment.end !== "number" || typeof segment.text !== "string") {
+					throw new Error(sttText("invalidResponse"));
+				}
+				return formatCue(validate(segment.start * 1000, segment.end * 1000), segment.text) + "\n";
+			}).join("");
+		} }]);
 	}
 
 	// Check if the file is an audio or webm file
@@ -497,10 +419,10 @@ export class AudioHandler extends SummarViewContainer {
 		};
 	  
 		const normalized = lang.trim().toLowerCase();
-		return map[normalized] ?? "ko"; 
+		return map[normalized.split("-")[0]] ?? "ko";
 	}
 
-	async buildMultipartFormData(blob: Blob, fileName: string, fileType: string): Promise<{ body: Blob, contentType: string }> {
+	async buildMultipartFormData(blob: Blob, fileName: string, fileType: string, options = this.sttOptions()): Promise<{ body: Blob, contentType: string }> {
 		const encoder = new TextEncoder();
 		const boundary = "----SummarFormBoundary" + Math.random().toString(16).slice(2);
 		const CRLF = "\r\n";
@@ -526,39 +448,19 @@ export class AudioHandler extends SummarViewContainer {
 		}
 
 
-		// addField("model", this.plugin.settings.sttModel || "whisper-1");
-		addField("model", this.plugin.settingsv2.recording.sttModel || this.plugin.getDefaultModel("sttModel"));
-
-		if (this.plugin.settingsv2.recording.recordingLanguage) {
-			addField("language", this.mapLanguageToWhisperCode(this.plugin.settingsv2.recording.recordingLanguage));
+		addField("model", options.model);
+		const modern = options.model === openAiSttModel;
+		if (options.language) addField(modern ? "languages[]" : "language", this.mapLanguageToWhisperCode(options.language));
+		addField("response_format", options.model === "whisper-1" ? "verbose_json" : "json");
+		let prompt = options.model === "whisper-1" ? "" : options.prompt;
+		if (modern) {
+			for (const word of vocabularyTerms(options.vocabulary)) addField("keywords[]", word);
+		} else if (options.vocabulary) {
+			prompt += options.model === "whisper-1" ? options.vocabulary :
+				"\n\nWhen transcribing, make sure to recognize and spell the following terms correctly: " + options.vocabulary;
 		}
+		if (prompt) addField("prompt", prompt);
 
-		addField("response_format", this.plugin.settingsv2.recording.sttModel === "whisper-1" ? "verbose_json" : "json");
-
-		let init_prompt = ``;
-
-		if (this.plugin.settingsv2.recording.sttModel === "whisper-1") {
-			if (this.plugin.settingsv2.recording.customVocabulary && 
-				this.plugin.settingsv2.recording.customVocabulary.length > 0 ) {
-				init_prompt += `${this.plugin.settingsv2.recording.customVocabulary}`;
-			}
-		} else {
-			if (this.plugin.settingsv2.recording.sttPrompt[this.plugin.settingsv2.recording.sttModel]) {
-				init_prompt += this.plugin.settingsv2.recording.sttPrompt[this.plugin.settingsv2.recording.sttModel];
-			}
-			if (this.plugin.settingsv2.recording.customVocabulary && 
-				this.plugin.settingsv2.recording.customVocabulary.length > 0 ) {
-				init_prompt += `\n\nWhen transcribing, ` + 
-							`make sure to recognize and spell the following terms correctly: ` +
-							`${this.plugin.settingsv2.recording.customVocabulary}`;
-			}
-			this.sttPrompt = this.plugin.settingsv2.recording.sttPrompt[this.plugin.settingsv2.recording.sttModel];
-		}
-		if (init_prompt.length > 0 ) {
-			SummarDebug.log(3, `buildMultipartFormData() - [${init_prompt}]`);
-			addField("prompt", init_prompt);
-		}
-	
 		const arrayBuffer = await blob.arrayBuffer();
 		addFileField("file", fileName, fileType, arrayBuffer);
 
@@ -570,10 +472,9 @@ export class AudioHandler extends SummarViewContainer {
 		};
 	}
 
-	async callWhisperTranscription(requestbody: Blob, contentType: string, duration: number): Promise<any> {
-		const sttModel = this.plugin.settingsv2.recording.sttModel;
+	async callWhisperTranscription(requestbody: Blob, contentType: string, duration: number, sttModel = this.sttOptions().model): Promise<any> {
 		const summarai = new SummarAI(this.plugin, sttModel, 'stt');
-		if (!summarai.hasKey(true, this.outputRecord.key, this.outputRecord.label as string)) return '';			
+		if (!summarai.hasKey(true, this.outputRecord.key, this.outputRecord.label as string)) throw new Error(sttText("missingKey"));
 
 		
 		const json = await summarai.audioTranscription((await requestbody.arrayBuffer() as ArrayBuffer), contentType, duration);
@@ -581,10 +482,10 @@ export class AudioHandler extends SummarViewContainer {
     }
 
 	////////////////////////////
-	async readFileAsBase64(filePath: string): Promise<{ base64:string; mimeType: string }> {
-		const arrayBuffer = await this.plugin.app.vault.adapter.readBinary(filePath);
+	async readFileAsBase64(file: File): Promise<{ base64:string; mimeType: string }> {
+		const arrayBuffer = await file.arrayBuffer();
 		const uint8Array = new Uint8Array(arrayBuffer);
-		const mimeType = detectMimeType(uint8Array);
+		const mimeType = file.type || detectMimeType(uint8Array);
 
 		let binary = '';
 		uint8Array.forEach(byte => binary += String.fromCharCode(byte));
@@ -616,7 +517,7 @@ export class AudioHandler extends SummarViewContainer {
 			}
 			
 			// default MIME type
-			return 'application/octet-stream';
+			return file.name.toLowerCase().endsWith('.m4a') ? 'audio/mp4' : 'application/octet-stream';
 		}
 	}
 
@@ -693,32 +594,28 @@ export class AudioHandler extends SummarViewContainer {
 		}
 	}
 	
-	async callGeminiTranscription(base64: string, mimeType: string, duration: number): Promise<string | null> {
-		const sttModel = this.plugin.settingsv2.recording.sttModel;
+	async callGeminiTranscription(base64: string, mimeType: string, duration: number, options = this.sttOptions()): Promise<string | null> {
+		const sttModel = options.model;
 		const summarai = new SummarAI(this.plugin, sttModel, 'stt');
 		if (!summarai.hasKey(true, this.outputRecord.key, this.outputRecord.label as string)) return '';			
 
 		// sttModel에 따라 적절한 prompt 선택
 		let systemInstruction = "";
-		if (this.plugin.settingsv2.recording.sttPrompt[sttModel]) {
-			systemInstruction = this.plugin.settingsv2.recording.sttPrompt[sttModel];
+		if (options.prompt) {
+			systemInstruction = options.prompt;
 		} else {
 			// fallback to default instruction
 			systemInstruction = `You are an expert in audio-to-text transcription.\n\n1. Accurately transcribe the provided audio content into text.\n2. You MUST output the transcription in SRT (SubRip Text) format only.\n3. Split each subtitle entry into segments of 2-3 seconds.\n4. Follow this strict SRT format for every output:\n   - ommit Sequential number\n   - Start time --> End time (in 00:00:00.000 --> 00:00:00.000 format)\n   - Text content\n   - Blank line (to separate from next entry)\n\n5. Include appropriate punctuation and paragraphing according to the language's grammar and context.\n6. Indicate non-verbal sounds, music, or sound effects in brackets, such as [noise], [music], [applause], etc.\n7. If multiple speakers are present, clearly indicate speaker changes (e.g., "Speaker 1: Hello").\n\nYour response must contain ONLY the SRT format transcript with no additional explanation or text.`;
 		}
 		
-		if (this.plugin.settingsv2.recording.recordingLanguage) {
-			systemInstruction += ` The input language is ${this.mapLanguageToWhisperCode(this.plugin.settingsv2.recording.recordingLanguage)}.`;
+		if (options.language) {
+			systemInstruction += ` The input language is ${this.mapLanguageToWhisperCode(options.language)}.`;
 		}
 
-		// this.pushOutputPrompt(systemInstruction);
-		this.sttPrompt = systemInstruction;
-		
-		if (this.plugin.settingsv2.recording.customVocabulary && 
-			this.plugin.settingsv2.recording.customVocabulary.length > 0 ) {
+		if (options.vocabulary) {
 			systemInstruction += `\nWhen transcribing, ` + 
 								 `make sure to recognize and spell the following terms correctly: ` +
-								 `${this.plugin.settingsv2.recording.customVocabulary}.\n`;
+								 `${vocabularyTerms(options.vocabulary).join(", ")}.\n`;
 		}
 
 		try {
@@ -739,13 +636,14 @@ export class AudioHandler extends SummarViewContainer {
 				],
 			});
 
-			await summarai.completeWithBody(bodyContent, duration);
+			const completed = await summarai.completeWithBody(bodyContent, duration);
 			const status = summarai.response.status;
 			const result = summarai.response.text;
 
 
+			if (status === 200 && !completed) throw new Error(result || sttText("invalidResponse"));
 			if (status !== 200) {
-				throw new Error(`API 오류 (${status}): ${result}`);
+				throw Object.assign(new Error(result), { status });
 			}
 
 			if (result && result.length > 0) {
@@ -759,82 +657,12 @@ export class AudioHandler extends SummarViewContainer {
 			}
 		} catch (error) {
 			SummarDebug.error(1, "Error calling Gemini API:", error);
-			throw new Error(`Error calling gemini api: ${error.message}`);
+			throw error;
 		}
 	}
 
 
 
-	adjustSrtTimestamps(srtContent: string, secondsToAdd: number): string {
-		// timestamp format: 00:00:00,000 --> 00:00:00,000
-		const timestampRegex = /(\d{2}):(\d{2}):(\d{2}).(\d{3}) --> (\d{2}):(\d{2}):(\d{2}).(\d{3})/g;
-		
-	    let adjustedContent = srtContent.replace(
-			/(\d{2}):(\d{2}):(\d{2})\.(\d{3}) --> (\d{2}):(\d{2}):(\d{2})\.(\d{3})/g, 
-			(match, startHour, startMin, startSec, startMs, endHour, endMin, endSec, endMs) => {
-				// 시작 시간에 초 추가
-				const startTime = new Date(0);
-				startTime.setHours(parseInt(startHour, 10));
-				startTime.setMinutes(parseInt(startMin, 10));
-				startTime.setSeconds(parseInt(startSec, 10) + secondsToAdd); // 초 추가
-				startTime.setMilliseconds(parseInt(startMs, 10));
-				
-				// 종료 시간에 초 추가
-				const endTime = new Date(0);
-				endTime.setHours(parseInt(endHour, 10));
-				endTime.setMinutes(parseInt(endMin, 10));
-				endTime.setSeconds(parseInt(endSec, 10) + secondsToAdd); // 초 추가
-				endTime.setMilliseconds(parseInt(endMs, 10));
-				
-				// 새 타임스탬프 형식으로 변환 (원래 형식과 동일하게 HH:MM:SS.mmm)
-				const newStartTime = `${padZero(startTime.getHours())}:${padZero(startTime.getMinutes())}:${padZero(startTime.getSeconds())}.${padZeroMs(startTime.getMilliseconds())}`;
-				const newEndTime = `${padZero(endTime.getHours())}:${padZero(endTime.getMinutes())}:${padZero(endTime.getSeconds())}.${padZeroMs(endTime.getMilliseconds())}`;
-				
-				return `${newStartTime} --> ${newEndTime}`;
-			}
-		);
-		adjustedContent = adjustedContent.replace(
-			/(\d{2}):(\d{2})\.(\d{3}) --> (\d{2}):(\d{2})\.(\d{3})/g,
-			(match, startMin, startSec, startMs, endMin, endSec, endMs) => {
-				// 시작 시간에 초 추가
-				const startTime = new Date(0);
-				startTime.setHours(0); // 시간은 0으로 설정
-				startTime.setMinutes(parseInt(startMin, 10));
-				startTime.setSeconds(parseInt(startSec, 10) + secondsToAdd); // 초 추가
-				startTime.setMilliseconds(parseInt(startMs, 10));
-				
-				// 종료 시간에 초 추가
-				const endTime = new Date(0);
-				endTime.setHours(0); // 시간은 0으로 설정
-				endTime.setMinutes(parseInt(endMin, 10));
-				endTime.setSeconds(parseInt(endSec, 10) + secondsToAdd); // 초 추가
-				endTime.setMilliseconds(parseInt(endMs, 10));
-				
-				// 시간 값에 따라 출력 형식 결정
-				// 60분 이상으로 변경된 경우 HH:MM:SS.mmm 형식으로 변환
-				const newStartTime = `${padZero(startTime.getHours())}:${padZero(startTime.getMinutes())}:${padZero(startTime.getSeconds())}.${padZeroMs(startTime.getMilliseconds())}`;
-				const newEndTime = `${padZero(endTime.getHours())}:${padZero(endTime.getMinutes())}:${padZero(endTime.getSeconds())}.${padZeroMs(endTime.getMilliseconds())}`;
-
-				return `${newStartTime} --> ${newEndTime}`;
-			}
-		);
-		return adjustedContent;
-		
-		/**
-		 * Fill hours, minutes, and seconds with a two-digit string (e.g. 5 -> "05")
-		 */
-		function padZero(num: number): string {
-			return num.toString().padStart(2, '0');
-		}
-		
-		/**
-		 * Fill milliseconds with a three-digit string (e.g. 5 -> "005")
-		 */
-		function padZeroMs(num: number): string {
-			return num.toString().padStart(3, '0');
-		}
-
-	}
 
 	/**
 	 * 오디오 파일들로부터 캘린더 이벤트를 찾고 미팅 정보를 생성합니다.
@@ -896,7 +724,7 @@ export class AudioHandler extends SummarViewContainer {
 		originalFolderPath: string,
 		noteFilePath: string,
 		folderPath: string,
-		givenFolderPath: string
+		givenFolderPath: string, job: TranscriptionJob
 	): Promise<{ updatedNoteFilePath: string; updatedFolderPath: string }> {
 		
 		if (!meetingInfo || audioFiles.length <= 1) {
@@ -951,7 +779,12 @@ export class AudioHandler extends SummarViewContainer {
 		
 		SummarDebug.log(1, `Updating folder path from '${folderPath}' to '${newFolderPath}' based on calendar event`);
 
+		// Calendar naming must not merge unrelated recordings or move the vault root.
+		if (!noteFilePath || noteFilePath === "/" || await this.plugin.app.vault.adapter.exists(newNoteFilePath)) {
+			return { updatedNoteFilePath: noteFilePath, updatedFolderPath: folderPath };
+		}
 		// 폴더 이름 변경 및 파일 이동
+		await job.rememberScope("vault:" + newNoteFilePath);
 		await this.moveFolderAndFiles(noteFilePath, newNoteFilePath);
 		
 		return { updatedNoteFilePath: newNoteFilePath, updatedFolderPath: newFolderPath };
@@ -1006,7 +839,7 @@ export class AudioHandler extends SummarViewContainer {
 				// 기존 폴더가 비어있으면 삭제
 				const remainingFiles = await this.plugin.app.vault.adapter.list(oldPath);
 				if (remainingFiles.files.length === 0 && remainingFiles.folders.length === 0) {
-					await this.plugin.app.vault.adapter.rmdir(oldPath, false);
+					await removeEmptyDirectory(this.plugin.app.vault.adapter, oldPath);
 					SummarDebug.log(1, `Removed empty folder: ${oldPath}`);
 				}
 			}
@@ -1129,10 +962,18 @@ export class AudioHandler extends SummarViewContainer {
 }
 
 // Helper functions
+function vocabularyTerms(vocabulary: string): string[] {
+	return [...new Set(vocabulary.split(/[,\n]/).map(word => word.trim()).filter(Boolean))];
+}
+
 function isAudioFile(file: File): boolean {
 	const audioExtensions = ['.mp3', '.wav', '.webm', '.ogg', '.m4a'];
 	const fileName = file.name.toLowerCase();
 	return audioExtensions.some(ext => fileName.endsWith(ext)) || file.type.startsWith('audio/');
+}
+
+function hasTimestampLines(text: string): boolean {
+  return /^\s*\[?\s*\d+:[\d:.,]+\s*-->/m.test(text);
 }
 
 async function getAudioDurationFromBlob(blob: Blob, fileName: string): Promise<number> {
@@ -1140,7 +981,9 @@ async function getAudioDurationFromBlob(blob: Blob, fileName: string): Promise<n
     const audio = new Audio();
     audio.preload = "metadata";
 
+    const url = URL.createObjectURL(blob);
     audio.onloadedmetadata = () => {
+        URL.revokeObjectURL(url);
 		if (audio.duration === Infinity || isNaN(audio.duration)) {
 			const match = fileName.match(/summar_audio_[^_]+_(\d+)ms\./);
 			if (match && match[1]) {
@@ -1154,7 +997,7 @@ async function getAudioDurationFromBlob(blob: Blob, fileName: string): Promise<n
 			resolve(audio.duration); // duration in seconds
 		}
     };
-    audio.onerror = (e) => reject("Failed to load audio metadata");
-    audio.src = URL.createObjectURL(blob);
+    audio.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Failed to load audio metadata")); };
+    audio.src = url;
   });
 }

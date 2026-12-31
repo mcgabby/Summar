@@ -1,5 +1,10 @@
 import { jest } from '@jest/globals';
 import { TextDecoder, TextEncoder } from 'util';
+import { webcrypto } from 'crypto';
+Object.defineProperty(global, 'crypto', { configurable: true, value: webcrypto });
+import * as segments from '../../src/stt-segments';
+import * as globals from '../../src/globals';
+import { TranscriptionJob } from '../../src/transcription-job';
 import { AudioHandler } from '../../src/audiohandler';
 import { mockApp, mockPlugin } from '../setup';
 
@@ -122,44 +127,6 @@ describe('AudioHandler', () => {
   });
 
   describe('sendAudioData', () => {
-    test('should return empty result when no API key is set', async () => {
-      (mockPlugin as any).settingsv2 = {
-        common: { openaiApiKey: '' },
-        recording: { sttModel: 'whisper-1' }
-      };
-
-      audioHandler.sendAudioData = jest.fn().mockImplementation(async (files: File[]) => {
-        if (!(mockPlugin as any).settingsv2.common.openaiApiKey) {
-          return { transcriptedText: "", newFilePath: "" };
-        }
-        return { transcriptedText: "test transcription", newFilePath: "/path/to/file" };
-      });
-
-      const result = await audioHandler.sendAudioData(mockFiles);
-
-      expect(result.transcriptedText).toBe("");
-      expect(result.newFilePath).toBe("");
-    });
-
-    test('should process audio files when API key is available', async () => {
-      (mockPlugin as any).settingsv2 = {
-        common: { openaiApiKey: 'sk-test-key' },
-        recording: { sttModel: 'whisper-1' }
-      };
-
-      audioHandler.sendAudioData = jest.fn().mockImplementation(async (files: File[]) => {
-        if (!(mockPlugin as any).settingsv2.common.openaiApiKey) {
-          return { transcriptedText: "", newFilePath: "" };
-        }
-        return { transcriptedText: "Transcribed audio content", newFilePath: "/vault/transcriptions/test.md" };
-      });
-
-      const result = await audioHandler.sendAudioData(mockFiles);
-
-      expect(result.transcriptedText).toBe("Transcribed audio content");
-      expect(result.newFilePath).toBe("/vault/transcriptions/test.md");
-    });
-
     test('should handle file sorting by relative path', () => {
       const files = [
         { name: 'file3.mp3', webkitRelativePath: 'folder/file3.mp3' },
@@ -311,6 +278,215 @@ const createHandler = (overrides?: Partial<{
   const createAudioBlob = () => ({
     arrayBuffer: async () => toArrayBuffer('audio data'),
   }) as unknown as Blob;
+
+  test.each([false, true])('names the missing Gemini credential before sending audio (PAT=%s)', async useGenAiPat => {
+    const { handler, plugin } = createHandler({ sttModel: 'gemini-3.8-flash' });
+    Object.assign(plugin.settingsv2.common, { useGenAiPat, genAiGatewayUrl: 'https://gateway.example',
+      googleApiKey: useGenAiPat ? 'provider' : '', genAiPat: useGenAiPat ? '' : 'ck-hidden' });
+    const send = jest.spyOn(handler, 'callGeminiTranscription');
+    await expect(handler.sendAudioData([new File(['audio'], 'sample.wav')])).rejects.toThrow(useGenAiPat ? 'PAT' : 'Gemini API Key');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test('missing provider credentials stop the real transcription before a summary can start', async () => {
+    const { handler, plugin } = createHandler({ sttModel: 'whisper-1' });
+    plugin.settingsv2.common.openaiApiKey = '';
+    jest.spyOn(handler, 'initOutputRecord').mockImplementation(() => {});
+    jest.spyOn(handler, 'updateOutputText').mockReturnValue('');
+    await expect(handler.sendAudioData([new File(['audio'], 'sample.wav')])).rejects.toThrow();
+  });
+
+  test('stops before sending audio if the selected gateway changes during decoding', async () => {
+    const { handler, plugin } = createHandler({ sttModel: 'gpt-transcribe' });
+    const common = plugin.settingsv2.common;
+    Object.assign(common, { useGenAiPat: true, genAiGatewayUrl: 'https://gateway.example', genAiPat: 'ck-fake', openaiApiKey: '' });
+    const samples = new Float32Array(4000);
+    samples.fill(0.1, 1000, 2000);
+    const decode = jest.spyOn(segments, 'decodeSpeech').mockImplementation(async () => {
+      common.genAiGatewayUrl = 'https://gateway.example/team';
+      return { samples, rate: 1000 };
+    });
+    const provider = jest.spyOn(handler, 'callWhisperTranscription');
+    const files = new Map<string, string>();
+    const adapter = {
+      exists: async (path: string) => files.has(path),
+      mkdir: async () => {}, list: async () => ({ files: [], folders: [] }),
+      read: async (path: string) => files.get(path)!,
+      write: async (path: string, value: string) => { files.set(path, value); },
+      rename: async (from: string, to: string) => { files.set(to, files.get(from)!); files.delete(from); }
+    };
+    const create = jest.fn();
+    plugin.PLUGIN_DIR = '.obsidian/plugins/summar';
+    plugin.app = { vault: { adapter, create }, workspace: {} };
+    const file = Object.assign(new File([], 'test.wav'), { arrayBuffer: async () => new TextEncoder().encode('test audio').buffer });
+    try {
+      await expect(handler.sendAudioData([file], 'Meeting')).rejects.toThrow('Transcription connection changed');
+      expect(provider).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+      expect(JSON.stringify([...files])).not.toContain('ck-fake');
+    } finally {
+      provider.mockRestore();
+      decode.mockRestore();
+    }
+  });
+
+  test.each([false, true])('checks Gemini settings before reading audio and retries provider failure (PAT=%s)', async useGenAiPat => {
+    const { handler, plugin } = createHandler({ sttModel: 'gemini-3.5-flash-lite' });
+    plugin.settingsv2.common.openaiApiKey = '';
+    Object.assign(plugin.settingsv2.common, { useGenAiPat, genAiPat: 'ck-test', genAiGatewayUrl: 'https://gateway.example' });
+    plugin.settingsv2.saveSettings = jest.fn(async () => {});
+    const load = jest.spyOn(globals, 'SummarRequestUrlWithTimeout').mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ status: 200, json: { common: { geminiProject: 'example-project' } } });
+    const file = Object.assign(new File(['audio'], 'sample.wav', { type: 'audio/wav' }), {
+      arrayBuffer: jest.fn(async () => new TextEncoder().encode('audio').buffer)
+    });
+    const stored = new Map<string,string>();
+    const adapter = {
+      exists: async (p: string) => stored.has(p),
+      mkdir: jest.fn(), list: async () => ({ files: [], folders: [] }),
+      read: async (p: string) => stored.get(p),
+      write: async (p: string, text: string) => { stored.set(p,text); },
+      rename: async (a: string, b: string) => { stored.set(b,stored.get(a)!); stored.delete(a); },
+      rmdir: jest.fn(), readBinary: jest.fn()
+    };
+    const create = jest.fn();
+    plugin.app = { vault: { adapter, create, getAbstractFileByPath: () => null }, workspace: {} };
+    plugin.PLUGIN_DIR = '.obsidian/plugins/summar';
+    plugin.settingsv2.recording.saveTranscriptAndRefineToNewNote = true;
+    plugin.dailyNotesHandler = { addMeetingLinkToDailyNote: jest.fn() };
+    const audio = jest.spyOn(global, 'Audio').mockImplementation(() => {
+      const element = { duration: 2, onloadedmetadata: () => {} };
+      queueMicrotask(() => element.onloadedmetadata());
+      return element as unknown as HTMLAudioElement;
+    });
+    Object.assign(URL, { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} });
+    const raw = '[ 02:36:34 --> 02:37:14 |  ] hello\n[ 01:50:475 --> 01:49:835 ] still speaking\nwithout a timestamp';
+    const provider = jest.spyOn(handler, 'callGeminiTranscription')
+      .mockRejectedValueOnce(Object.assign(new Error('Bad credentials'), { status: 401 }))
+      .mockResolvedValue(raw);
+    try {
+      if (useGenAiPat) {
+        await expect(handler.sendAudioData([file], 'Meeting')).rejects.toThrow(/company network/);
+        expect(file.arrayBuffer).not.toHaveBeenCalled();
+      }
+      await expect(handler.sendAudioData([file], 'Meeting')).rejects.toThrow(/Bad credentials/);
+      expect(create).not.toHaveBeenCalled();
+      stored.set('Meeting/sample.wav','audio');
+      adapter.rmdir.mockImplementationOnce(async () => { throw new Error("Temporary folder is locked"); });
+      const result = await handler.sendAudioData([file], 'Meeting');
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(provider.mock.calls[0].slice(0,3)).toEqual([btoa('audio'), 'audio/wav', 2]);
+      expect(result.transcriptedText).toContain(raw);
+      expect(String(create.mock.calls[0][1])).toContain(raw);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(adapter.readBinary).not.toHaveBeenCalled();
+      expect(load).toHaveBeenCalledTimes(useGenAiPat ? 2 : 0);
+    } finally {
+      load.mockRestore();
+      audio.mockRestore();
+    }
+  });
+
+  test.each([true, false])('resumes cached GPT cues and saves a transcript after the hard failure clears (blank recovered=%s)', async (recovers) => {
+    const { handler, plugin } = createHandler({ sttModel: 'gpt-transcribe' });
+    const samples = new Float32Array(12000);
+    for (const offset of [1000, 5000, 9000]) samples.fill(0.1, offset, offset + 500);
+    const decoded = jest.spyOn(segments, 'decodeSpeech').mockResolvedValue({ samples, rate: 1000 });
+    const cached = new Map<string, string>();
+    const storage = {
+      exists: async (path: string) => cached.has(path),
+      list: async () => ({ files: [], folders: [] }),
+      mkdir: async () => {}, rmdir: async () => {},
+      read: async (path: string) => cached.get(path)!,
+      write: async (path: string, value: string) => { cached.set(path, value); },
+      rename: async (a: string, b: string) => { cached.set(b, cached.get(a)!); cached.delete(a); }
+    };
+    const file = Object.assign(new File([], 'test.wav'), { arrayBuffer: async () => new TextEncoder().encode('test audio').buffer });
+    const options = handler['sttOptions']();
+    plugin.PLUGIN_DIR = '.obsidian/plugins/summar';
+    const create = jest.fn();
+    plugin.app = { vault: { adapter: storage, create, getAbstractFileByPath: () => null }, workspace: {} };
+    plugin.settingsv2.recording.saveTranscriptAndRefineToNewNote = true;
+    plugin.dailyNotesHandler = { addMeetingLinkToDailyNote: jest.fn() };
+    cached.set('Meeting/test.wav', 'audio');
+    const open = () => TranscriptionJob.open(storage, plugin.PLUGIN_DIR + '/stt-jobs', 'vault:Meeting',
+      [file], [segments.segmentationVersion, options]);
+    let job = await open();
+    const provider = jest.spyOn(handler, 'callWhisperTranscription')
+      .mockResolvedValueOnce({ text: 'first' })
+      .mockResolvedValueOnce({ text: ' ' })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ text: '' });
+    try {
+      const run = () => handler['transcribeFile'](file, 0, options, job);
+      await expect(run()).rejects.toThrow(/^00:00:08.*text/);
+      expect(provider).toHaveBeenCalledTimes(4);
+      job.close();
+      provider.mockResolvedValueOnce({ text: '' }).mockResolvedValueOnce({ text: 'last' })
+        .mockResolvedValueOnce({ text: recovers ? 'middle' : '' });
+      const result = await handler.sendAudioData([file], 'Meeting');
+      expect(create).toHaveBeenCalledTimes(1);
+      const note = String(create.mock.calls[0][1]);
+      if (recovers) {
+        expect(result.transcriptedText).toMatch(/first[\s\S]+middle[\s\S]+last/);
+        expect(note).not.toContain('summar:missing');
+      } else {
+        expect(note).toMatch(/2 of 3 segments transcribed · 1 missing/);
+        expect(note).toMatch(/first[\s\S]+00:00:04.850 --> 00:00:05.650\n\[Transcription missing[\s\S]+last/);
+        expect(result.transcriptedText).toBe(note);
+      }
+      expect(provider).toHaveBeenCalledTimes(7);
+    } finally {
+      job.close();
+      decoded.mockRestore();
+    }
+  });
+
+  test.each(['whisper-1', 'gpt-transcribe'])('applies identical time limits to %s segments', async model => {
+    const { handler } = createHandler({ sttModel: model });
+    const file = Object.assign(new File(['audio'], 'sample.wav'), { arrayBuffer: async () => toArrayBuffer('audio') });
+    const ranges = [{ start: 800, end: 1400 }, { start: 1000, end: 1800 }, { start: 920, end: 890 }];
+    const decode = jest.spyOn(segments, 'decodeSpeech').mockResolvedValue({ samples: new Float32Array(1000), rate: 1000 });
+    const wave = jest.spyOn(segments, 'waveChunk');
+    const audio = jest.spyOn(global, 'Audio').mockImplementation(() => {
+      const element = { duration: 1, onloadedmetadata: () => {} };
+      queueMicrotask(() => element.onloadedmetadata());
+      return element as unknown as HTMLAudioElement;
+    });
+    Object.assign(URL, { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} });
+    const provider = jest.spyOn(handler, 'callWhisperTranscription').mockResolvedValue({
+      text: 'accepted', segments: ranges.map((r, i) => ({ start: r.start / 1000, end: r.end / 1000,
+        text: i ? 'unverified' : 'accepted' }))
+    });
+    const job = { remember: async () => ranges, transcribe: async (_key: string, requests: {run: () => Promise<string>}[]) =>
+      (await Promise.all(requests.map(r => r.run()))).join('\n') };
+    try {
+      const result = await handler['transcribeFile'](file, 0, handler['sttOptions'](), job as any);
+      expect(result).toContain('00:00:00.800 --> 00:00:01.000\naccepted');
+      expect(result).toContain('summar:outside');
+      expect(result).toContain('summar:invalid');
+      expect(provider).toHaveBeenCalledTimes(1);
+      if (model === 'gpt-transcribe') {
+        expect(wave.mock.calls[0][1]).toEqual({ start: 800, end: 1000 });
+        expect(provider.mock.calls[0][2]).toBe(0.2);
+      }
+    } finally {
+      audio.mockRestore();
+      wave.mockRestore();
+      decode.mockRestore();
+    }
+  });
+
+  test('sends each gpt-transcribe keyword once and passes the recording language', async () => {
+    const { handler } = createHandler({ sttModel: 'gpt-transcribe', recordingLanguage: 'en-US',
+      customVocabulary: 'Acme, Summar, Acme', sttPrompt: { 'gpt-transcribe': 'Keep acronyms' } });
+    const { body } = await handler.buildMultipartFormData(createAudioBlob(), 'part.wav', 'audio/wav');
+    const multipart = await body.text();
+    expect(multipart).toContain('name="languages[]"\r\n\r\nen');
+    expect(multipart.match(/name="keywords\[\]"/g)).toHaveLength(2);
+    expect(multipart).toContain('Keep acronyms');
+    expect(multipart).not.toContain('verbose_json');
+  });
 
   test('includes custom vocabulary as prompt for whisper-1 model', async () => {
     const customVocabulary = 'Alpha, Beta, Gamma';

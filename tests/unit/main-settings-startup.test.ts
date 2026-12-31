@@ -1,5 +1,7 @@
 import type { App, PluginManifest } from "obsidian";
 import SummarPlugin from "../../src/main";
+import { AudioHandler } from "../../src/audiohandler";
+import * as globals from "../../src/globals";
 import { PluginSettingsV2 } from "../../src/pluginsettingsv2";
 import models from "../../src/models.json";
 import prompts from "../../src/prompts.json";
@@ -15,6 +17,32 @@ jest.mock("../../src/summarsettingtab", () => ({}));
 const directory = "/.obsidian/plugins/summar";
 const target = "gemini-3.8-flash";
 const common = { openaiApiEndpoint: "https://gateway.example", openaiApiKey: "ck-fake", googleApiKey: "public-fake" };
+
+it("reports a missing project before reading a stopped recording", async () => {
+  const readBinary = jest.fn();
+  const adapter = { list: async () => ({ files: ["meeting.wav"] }), readBinary };
+  const app = { vault: { adapter } } as unknown as App;
+  const plugin = new SummarPlugin(app, { id: "summar" } as PluginManifest);
+  Object.assign(plugin, {
+    recordingManager: { getRecorderState: () => "recording", stopRecording: async () => "Meeting" },
+    calendarHandler: { stopGoogleMeetWatcher: jest.fn() },
+    settingsv2: new PluginSettingsV2(app, "summar"), audioHandler: new AudioHandler(plugin)
+  });
+  plugin.settingsv2.recording.sttModel = target;
+  Object.assign(plugin.settingsv2.common, { useGenAiPat: true, genAiPat: "ck-test", genAiGatewayUrl: "https://gateway.example" });
+  const load = jest.spyOn(globals, "SummarRequestUrlWithTimeout").mockRejectedValue(new Error("offline"));
+  const notice = jest.spyOn(globals.SummarDebug, "Notice").mockReturnValue(null);
+  const log = jest.spyOn(globals.SummarDebug, "error").mockImplementation(() => {});
+  try {
+    await plugin.toggleRecording();
+    expect(readBinary).not.toHaveBeenCalled();
+    expect(notice).toHaveBeenCalledWith(0, expect.stringContaining("company network"));
+  } finally {
+    load.mockRestore();
+    notice.mockRestore();
+    log.mockRestore();
+  }
+});
 
 function startupFixture(files: Record<string, unknown>) {
   const disk = new Map(Object.entries(files).map(([name, value]) => [`${directory}/${name}`, JSON.stringify(value)]));

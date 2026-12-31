@@ -534,6 +534,19 @@ describe('SummarAI', () => {
       expect(summarAI.response.text).toBe('Gemini AI response');
     });
 
+    test('reads the complete visible Gemini STT candidate and rejects a truncated candidate', async () => {
+      summarAI = new SummarAI(mockPlugin, 'gemini-3.5-flash-lite', 'stt');
+      const candidate = { finishReason: 'STOP', content: { parts: [
+        { thought: true, text: 'internal' }, { text: '00:00.000 --> 00:01.000\n' }, { text: 'hello' }
+      ] } };
+      (summarAI as any).completeGemini = jest.fn().mockResolvedValue({ status: 200, json: { candidates: [candidate] } });
+      expect(await summarAI.completeWithBody('{}')).toBe(true);
+      expect(summarAI.response.text).toBe('00:00.000 --> 00:01.000\nhello');
+      candidate.finishReason = 'MAX_TOKENS';
+      expect(await summarAI.completeWithBody('{}')).toBe(false);
+      expect(summarAI.response.text).toContain('MAX_TOKENS');
+    });
+
     test('should return false for empty body content', async () => {
       // Mock the completeWithBody to handle empty body correctly
       const originalCompleteWithBody = summarAI.completeWithBody;

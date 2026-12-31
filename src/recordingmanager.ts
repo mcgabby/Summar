@@ -1,3 +1,4 @@
+import { summaryInput } from "./partial-transcript";
 import { normalizePath, Platform } from "obsidian";
 import SummarPlugin from "./main";
 import { SummarDebug, SummarViewContainer, getDeviceId, getDeviceIdFromLabel, getAvailableFilePath, sanitizeFileName } from "./globals";
@@ -40,7 +41,9 @@ export class AudioRecordingManager extends SummarViewContainer {
 		});
 	}
 
-	async summarize(transcripted: string, newFilePath: string): Promise<string> {
+	async summarize(transcript: string, newFilePath: string): Promise<string> {
+		const { spoken: transcripted, warning } = summaryInput(transcript, newFilePath);
+		if (!transcripted.trim()) return "";
 		this.initOutputRecord("summary", false);
 		this.updateOutputText("Summarizing from transcripted text");
 		SummarDebug.log(1, `newFilePath: ${newFilePath}`);
@@ -83,13 +86,13 @@ export class AudioRecordingManager extends SummarViewContainer {
 
 				const summaryNote = getAvailableFilePath(summaryCandidate, ".md", this.plugin);
 
-				this.updateOutputText(summary, true);
+				this.updateOutputText(warning + summary, true);
 				this.setNewNoteName(summaryNote);
 				
 				SummarDebug.log(1,`newFilePath = ${newFilePath}`);
 
 				if (this.plugin.settingsv2.recording.saveTranscriptAndRefineToNewNote) {
-					await this.plugin.app.vault.create(summaryNote, summary);
+					await this.plugin.app.vault.create(summaryNote, warning + summary);
 					
 					// refined가 활성화되어 있지 않으면 summary 파일을 열기
 					// refined가 활성화되어 있으면 나중에 refined 파일이 열릴 예정이므로 summary는 열지 않음
@@ -110,7 +113,7 @@ export class AudioRecordingManager extends SummarViewContainer {
 				{
 					this.stopTimer();
 					this.foldOutput(true);
-					await this.refine(transcripted, summary, summaryNote);
+					await this.refine(transcripted, summary, summaryNote, warning);
 				}
 			} else {
 				this.updateOutputText("No valid response from OpenAI API.");
@@ -129,7 +132,7 @@ export class AudioRecordingManager extends SummarViewContainer {
 		}
 	}
 
-	async refine(transcripted: string, summarized: string, newFilePath: string): Promise<string> {
+	async refine(transcripted: string, summarized: string, newFilePath: string, warning = ""): Promise<string> {
 		this.initOutputRecord("refinement", false);
 
 		let refined = "";
@@ -180,11 +183,11 @@ export class AudioRecordingManager extends SummarViewContainer {
 				}
 				const refinementNote = getAvailableFilePath(refinementCandidate, ".md", this.plugin);
 
-				this.updateOutputText(refined, true);
+				this.updateOutputText(warning + refined, true);
 				this.setNewNoteName(refinementNote);
 
 				if (this.plugin.settingsv2.recording.saveTranscriptAndRefineToNewNote) {
-					await this.plugin.app.vault.create(refinementNote, refined);
+					await this.plugin.app.vault.create(refinementNote, warning + refined);
 					await this.plugin.app.workspace.openLinkText(
 						normalizePath(refinementNote),
 						"",

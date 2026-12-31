@@ -2,6 +2,7 @@ import { resolveGenAiConnection, type GenAiOperation } from "./genai-connection"
 import { genAiConnectionError, genAiRequestError } from "./genai-text";
 import { ensureGeminiProject } from "./setting-helper-config";
 import { requestDirectOpenAi } from "./openai-region";
+import { sttText } from "./stt-text";
 import { SummarDebug, SummarViewContainer, showSettingsTab, SummarRequestUrl } from "./globals";
 import SummarPlugin from "./main";
 import { IndexedDBManager, TrackedAPIClient } from "./summarailog";
@@ -233,17 +234,17 @@ export class SummarAI extends SummarViewContainer {
 
         //   const response = await this.completeGemini(bodyContent as string, false, contentType);
           const response = await this.completeGemini(bodyContent, false);
-          if (response.json &&
-            response.json.candidates &&
-            response.json.candidates.length > 0 &&
-            response.json.candidates[0].content &&
-            response.json.candidates[0].content.parts &&
-            response.json.candidates[0].content.parts.length > 0 &&
-            response.json.candidates[0].content.parts[0].text
-          ) {
+          const candidate = response.json?.candidates?.[0];
+          const parts = candidate?.content?.parts;
+          const transcription = this.feature === "stt";
+          const result = transcription && Array.isArray(parts)
+            ? parts.filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("")
+            : parts?.[0]?.text;
+          const incomplete = transcription && candidate?.finishReason && candidate.finishReason !== "STOP";
+          if (result && !incomplete) {
             this.response.status = response.status;
             this.response.json = response.json;
-            this.response.text = response.json.candidates[0].content.parts[0].text || '';
+            this.response.text = result;
             const statsid: string = (await trackapi.logAPICall({
               provider: 'gemini',
               model: this.aiModel,
@@ -254,13 +255,14 @@ export class SummarAI extends SummarViewContainer {
             })) || '';
             this.response.statsId = statsid;
             if (statsid) {
-              await trackapi.logConversation(statsid, bodyContent, this.response.text);
+              await trackapi.logConversation(statsid, this.feature === "stt" ? `[audio] model=${this.aiModel}` : bodyContent, this.response.text);
             }
             return true;
           } else {
             this.response.status = response.status;
             this.response.json = response.json;
-            this.response.text = response.json.error ? response.json.error.message : 'No content available';
+            this.response.text = incomplete ? sttText("incompleteGemini") + ": " + candidate.finishReason :
+              response.json?.error?.message || 'No content available';
             const statsid: string = (await trackapi.logAPICall({
               provider: 'gemini',
               model: this.aiModel,
@@ -273,7 +275,7 @@ export class SummarAI extends SummarViewContainer {
             })) || '';
             this.response.statsId = statsid;
             if (statsid) {
-              await trackapi.logConversation(statsid, bodyContent, this.response.text);
+              await trackapi.logConversation(statsid, this.feature === "stt" ? `[audio] model=${this.aiModel}` : bodyContent, this.response.text);
             }
             return false
           }
@@ -321,7 +323,7 @@ export class SummarAI extends SummarViewContainer {
             this.response.status = response.status;
             this.response.json = jsonData;
 
-            if (jsonData.text) {
+            if (!jsonData.error && typeof jsonData.text === "string" && jsonData.text.trim()) {
               this.response.text = jsonData.text.trim();
               if (jsonData.duration) {
                 duration = jsonData.duration;

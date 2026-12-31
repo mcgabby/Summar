@@ -57,14 +57,14 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 
 ### Recording Tab
 - **Audio Device Selection**: Choose recording device from available audio inputs
-- **Storage Configuration**: Set temporary folder for audio files and transcriptions
+- **Storage Configuration**: Choose the vault folder where Summar stores recordings and transcript notes
 - **Language Settings**: Select transcription language (Auto Detect, Korean, Japanese, English, Chinese, Thai, Vietnamese)
 - **STT model** — Only Gemini models are available. OpenAI and retired Gemini selections switch to `gemini-3.8-flash` (default) even without credentials. If the PAT or Gemini API key is missing, Summar names the required field before sending audio. Meeting summary and refinement use a separate model (default `gemini-4-hydrogen`).
 - **STT prompt** — Upgrades retain custom Gemini instructions but discard OpenAI transcription prompts. The Gemini defaults request a new caption for each utterance or speaker change, with file-relative times, speaker labels and audible events such as applause. You can edit the prompt for each model.
 - **Custom Vocabulary** — Enter names or specialist terms separated by commas. Summar removes duplicates and sends the terms with each Gemini request.
 - **Recording Settings**:
-  - Recording unit (1-20 seconds)
-  - Toggle for saving transcripts to new notes
+  - Recording Unit sets the length of each saved recording file in **minutes** (1–20, default 15). Transcription starts after recording stops. Gemini receives one recording file per request.
+  - Summar saves the transcript note. Enable saving to new notes to keep the summary and optional refinement in the vault as well.
   - Daily Notes integration toggle (when Daily Notes plugin is enabled)
   - **Organize by Date**: Option to organize recordings into date hierarchy folders (YYYY/YYYY-MM/YYYY-MM-DD (Day))
   - **Folder Autocomplete**: Recording folder path input with autocomplete suggestions from existing vault folders
@@ -233,10 +233,11 @@ For files containing " transcript.md" in the name:
 - Reads transcript content and creates summary
 
 ### Folder Context Menu
-For folders containing audio or webm files:
-- **"Summarize meeting from multiple audio files"**: Process all audio files in folder
-- Automatically filters and processes relevant audio files
-- Combines multiple files for comprehensive meeting transcription
+
+1. Right-click the folder containing the meeting audio and select **Summarize meeting from multiple audio files**. Summar processes the recordings in filename order and gives each file its own section in the transcript. Times are relative to the start of that file.
+2. Open the transcript in the Summar pane or its Markdown note. Gemini times are references supplied by the model. Unusual, reversed or out-of-range Gemini times are kept with the speaker’s words.
+3. If a caption has no words, look for the warning at the top of the note and the marker beside the affected time. Summar uses the available speech for the summary and optional refinement. If every caption is empty, it saves the transcript and skips both model calls.
+4. If an API or file error interrupts the job, correct the cause and run the same command on the same folder, even after reopening Obsidian. Keep the audio, model, authentication mode, gateway, language, prompt and vocabulary unchanged to reuse saved results. For example, if 42 of 45 chunks succeeded before a request failure, only the three pending chunks need transcription. Once the transcript is saved and the job cleaned up, starting the command again starts a new job.
 
 ## 6. Text Selection Context Menu
 

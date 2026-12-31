@@ -10,16 +10,18 @@ Summar의 "Transcription Summary" 기능은 오디오 파일(회의/녹음 등) 
 
 ## 3. 사용자 시나리오
 1. 사용자는 오디오 파일을 업로드하거나, 실시간 녹음을 시작합니다.
-2. 플러그인은 선택된 STT 모델(Whisper, Gemini 등)로 오디오를 텍스트로 변환합니다.
+2. 녹음을 종료하거나 오디오 파일·폴더의 전사를 실행하면, Summar가 선택된 STT 모델로 저장된 오디오를 전사합니다.
 3. 변환된 텍스트는 transcriptSummaryPrompt에 따라 AI 모델(OpenAI 등)로 요약됩니다.
 4. 요약본은 사용자의 설정에 따라 refineSummaryPrompt로 추가 보강될 수 있습니다.
 5. 결과는 새로운 노트로 저장하거나, 기존 노트에 추가할 수 있습니다.
 
 ## 4. 주요 기능 및 요구사항
 ### 4.1 오디오 → 텍스트(STT)
-- 다양한 STT 모델 지원: Whisper, Gemini, Google Speech-to-Text 등
-- 언어 선택 가능(ko-KR, en-US 등)
-- SRT 포맷 등으로 변환 가능
+
+- 녹음 파일은 `recordingUnit`분마다 저장한다. 회의 종료 후 파일명 순으로 전사하며, 각 파일의 시작이 해당 섹션의 00:00이다.
+- 전사 모델은 Gemini만 제공한다. 기존 OpenAI 모델과 목록에서 빠진 Gemini 모델은 인증 정보가 없어도 `gemini-3.8-flash`로 바꾼다. OpenAI 전사 문구는 버리고, 기존 Gemini 사용자 문구는 새 모델에 별도 편집본이 없으면 이어받는다.
+- Gemini는 파일당 한 요청에 오디오를 담는다. 기본 프롬프트는 발화·화자 전환마다 시작/종료 시각과 본문을 요청한다. Summar는 이 시각을 참고용으로 보존한다. 시각 표기, 순서, 파일 길이 초과 여부가 발언의 저장이나 요약을 막지 않는다.
+- 언어와 사용자 용어는 각 요청에 전달한다. 여러 파일·구간을 처리할 때 동시 STT 요청은 최대 두 개이며, 결과는 원래 순서로 합친다.
 
 ### 4.2 텍스트 → 회의록 요약
 - transcriptSummaryPrompt를 기반으로 AI 요약
@@ -35,17 +37,20 @@ Summar의 "Transcription Summary" 기능은 오디오 파일(회의/녹음 등) 
 - 기존 노트에 추가, 클립보드 복사 등 옵션 제공
 
 ### 4.5 설정 및 커스터마이즈
+- Common Settings에서 `use GenAI PAT`를 끄면(기본값) 공급자별 키로 공개 API에 직접 연결한다. 켜면 `Enter PAT`와 `GenAI GW`에 공용 PAT와 HTTPS 주소를 입력한다. 주소는 Setting Helper에서 확인 후 적용할 수도 있다. 유효한 주소가 없으면 요청하지 않는다. 숨긴 값은 유지한다.
+- Gemini 전사와 텍스트는 Bearer PAT와 `X-Provider: google` 헤더로 `/v1/projects/{project}/locations/us/publishers/google/models/{model}:generateContent`에 요청한다. 프로젝트가 없으면 오디오를 읽거나 연결 정보를 고정하기 전에 `summar_common.json`의 `common.geminiProject`만 읽어 저장한다. 조회 실패 시 사내 네트워크 연결을 확인하도록 안내하고 다음 요청에서 재시도한다.
+- 연결 모드나 게이트웨이가 바뀌면 전사 캐시를 분리한다. 연결 식별자에 PAT 값은 포함하지 않는다.
 - STT/요약/보강 프롬프트 직접 수정 가능
 - 모델 선택, 임시 폴더 경로, 언어 등 세부 설정 지원
 - Zoom 자동 녹음 감지 및 자동 요약 지원
 
 ## 5. 관련 설정 항목
 
-- transcriptSummaryModel: 회의록 요약에 사용할 AI 모델을 선택합니다. (예: gpt-4o, o1-mini 등)
+- transcriptSummaryModel: 회의록 요약에 사용할 AI 모델을 선택합니다. (기본값은 `gemini-4-hydrogen`, 요약·정제에서 공용)
 - transcriptSummaryPrompt: 회의록 요약을 위한 프롬프트(지침)를 직접 입력/수정할 수 있습니다.
 - refineSummary: 요약본 보강(Refine) 기능 사용 여부를 설정합니다. (ON/OFF)
 - refineSummaryPrompt: 요약본 보강 시 사용할 프롬프트(지침)를 입력/수정할 수 있습니다.
-- sttModel: 오디오를 텍스트로 변환할 STT 모델을 선택합니다. (예: whisper-1 등)
+- sttModel: 오디오를 텍스트로 변환할 STT 모델을 선택합니다. (기본값은 `gemini-3.8-flash`)
 - sttPrompt: STT(음성→텍스트) 변환 시 사용할 프롬프트(지침)를 입력/수정할 수 있습니다.
 - recordingLanguage: 녹음/오디오의 언어를 선택합니다. (예: ko-KR, en-US 등)
 - recordingDir: 오디오 및 변환 파일을 저장할 임시 폴더 경로를 지정합니다.
@@ -56,8 +61,10 @@ Summar의 "Transcription Summary" 기능은 오디오 파일(회의/녹음 등) 
 - organizeByDate: 녹음 파일을 날짜 계층 폴더(YYYY/YYYY-MM/YYYY-MM-DD (Day))로 자동 정리할지 여부를 설정합니다.
 
 ## 6. 예외 및 에러 처리
-- API Key 미설정, 파일 미선택, 모델 미설정 등 상황별 안내 메시지 제공
-- AI 응답 실패 시 에러 메시지 및 재시도 안내
+
+- PAT 모드에서는 PAT, 직접 연결에서는 Gemini API 키가 없으면 전송 전에 해당 입력란을 안내하고 중단한다.
+- Gemini가 시간만 있는 자막을 반환하면 해당 위치에 누락을 표시한다. 부분 전사는 남은 발언으로 요약·정제하며 결과에 누락 안내와 전사 노트 링크를 붙인다. 발언이 하나도 없으면 전사 노트만 저장한다.
+- 인증·응답 형식·저장 오류는 사용자에게 알린다. 일시적 HTTP 오류는 제한적으로 재시도한다. 중단된 작업은 동일 오디오·설정으로 다시 실행하면 성공 조각을 읽고 미완료 요청만 보낸다.
 
 ## 7. 현재 생성되는 파일/폴더 규칙 (코드 기반)
 
@@ -76,30 +83,18 @@ Summar의 "Transcription Summary" 기능은 오디오 파일(회의/녹음 등) 
   - 지정한 폴더가 아직 없다면, Summar 플러그인이 파일을 저장하기 전에 해당 폴더를 자동으로 만들어줍니다.
 
 - 오디오 파일 저장:
-  - 자동 녹음: `summar_audio_YYMMDD-HHMMSS_elapsedS.ext` (예: summar_audio_250612-103000_900s.webm)
+  - 자동 녹음: `summar_audio_YYMMDD-HHMMSS_<밀리초>ms.ext` (예: summar_audio_250612-103000_900000ms.webm)
   - 업로드: 원본 파일명 유지, 저장 위치는 위 폴더 하위
 
 - STT 변환 결과:
   - transcript 파일명: `[폴더경로]/[폴더명] transcript.md`
     - 예: `Recordings/250612-103000/250612-103000 transcript.md`
     - 여러 오디오 합치면 폴더명 기준으로 생성
-    - 기존 파일이 있으면 getAvailableFilePath로 ` transcript (2).md` 등 중복 방지
+    - 기존 파일이 있으면 getAvailableFilePath로 `[폴더명] (1) transcript.md` 등 중복 방지
   - 참고: SRT 등 추가 포맷(`.srt` 파일)은 코드상 변환 로직은 있으나, 실제로 SRT 파일이 자동 저장되지는 않습니다. (SRT 파일 자동 저장 기능은 추후 구현 필요)
 
-- 요약/보강 결과:
-  - `[폴더명] summary.md` (예: `250612-103000 summary.md`)
-  - `[폴더명] refinement.md` (예: `250612-103000 refinement.md`)
-  - 동일 이름이 있으면 250612-103000 (2) summary.md, 250612-103000 (3) summary.md 등으로 자동 postfix 부여
-
-- Obsidian vault 내에 결과 노트 자동 생성(옵션)
-  - 이 옵션을 켜면, 회의록 요약 또는 보강(Refine) 결과가 자동으로 Obsidian 노트(메모)로 만들어집니다.
-  - 옵션이 꺼져 있으면, 결과는 화면에만 표시되고 노트로 자동 저장되지 않습니다.
-  - 자동으로 만들어지는 노트의 이름은 다음과 같습니다:
-    - 음성→텍스트 변환 결과: `[폴더명] transcript.md` (예: `250612-103000 transcript.md`)
-    - 요약 결과: `[폴더명] summary.md` (예: `250612-103000 summary.md`)
-    - 보강(Refine) 결과: `[폴더명] refinement.md` (예: `250612-103000 refinement.md`)
-    - 같은 이름의 파일이 이미 있으면, `summary (2).md`, `refinement (2).md`처럼 자동으로 번호가 붙습니다.
-  - 즉, 이 옵션을 켜면 회의록 요약/보강 결과가 Obsidian의 내 노트폴더에 자동으로 저장되어, 따로 복사하거나 저장할 필요 없이 바로 찾아볼 수 있습니다.
+- 전사 임시 파일은 플러그인 디렉터리의 `stt-jobs/`에 작업별로 저장한다. 오디오 내용과 경로, 모델·엔드포인트·언어·용어·프롬프트·분할 조건을 이용해 재개할 작업을 식별한다. 전사 노트를 저장한 뒤 해당 작업의 임시 파일을 정리하며 원본 오디오는 보관한다.
+- 전사 노트는 항상 저장한다. `saveTranscriptAndRefineToNewNote`를 켜면 요약과 활성화된 정제 결과도 각각 `[폴더명] summary.md`, `[폴더명] refinement.md`로 저장한다. 같은 이름의 노트가 있으면 사용 가능한 이름을 선택한다.
 
 ## 8. 기타
 - 기능 확장성(다국어, 다양한 STT/요약 모델 추가 등) 고려
@@ -154,4 +149,4 @@ Summar의 "Transcription Summary" 기능은 오디오 파일(회의/녹음 등) 
   - Feasibility: 이메일/푸시 API 연동 필요, 인증/스팸 이슈 고려. (중간 난이도)
 
 ---
-*본 문서는 2025-06-12 기준, 현재 구현된 Summar Transcription Summary 기능을 바탕으로 작성되었습니다.*
+*전사에는 Gemini 모델만 사용하며, 요약과 보강에는 별도로 선택한 회의 요약 모델을 사용합니다.*

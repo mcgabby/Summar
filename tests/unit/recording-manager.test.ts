@@ -122,6 +122,28 @@ describe('AudioRecordingManager', () => {
     jest.clearAllMocks();
   });
 
+  test.each([true, false])('summarizes only successful cues in a partial note (speech=%s)', async (speech) => {
+    const gap = '00:00:01.000 --> 00:00:02.000\n[Transcription missing] <!-- summar:missing -->';
+    const spoken = '00:00:03.000 --> 00:00:04.000\nBudget approved.';
+    const note = '> [!warning] Missing transcription <!-- summar:partial -->\n\nCalendar details\n## 📝 Transcription\n' +
+      '----- [one.webm] ------\n' + gap + (speech ? '\n' + spoken : '');
+    mockPlugin.settingsv2.recording.refineSummary = true;
+    await recordingManager.summarize(note, 'meetings/test transcript.md');
+    expect(mockSummarAI.complete).toHaveBeenCalledTimes(speech ? 2 : 0);
+    if (speech) {
+      for (const [messages] of mockSummarAI.complete.mock.calls) {
+        const prompt = JSON.stringify(messages);
+        expect(prompt).toContain('Budget approved.');
+        expect(prompt).not.toMatch(/Calendar details|missing|00:00:01/);
+      }
+      expect(mockPlugin.app.vault.create).toHaveBeenCalledTimes(2);
+      for (const [, content] of mockPlugin.app.vault.create.mock.calls) {
+        expect(content).toContain('[[meetings/test transcript]]');
+        expect(content).toContain('1');
+      }
+    }
+  });
+
   describe('constructor', () => {
     test('should create AudioRecordingManager instance', () => {
       expect(recordingManager).toBeInstanceOf(AudioRecordingManager);
@@ -314,8 +336,9 @@ describe('AudioRecordingManager', () => {
       expect(recordingManager.foldOutput).toHaveBeenCalledWith(true);
       expect(recordingManager.refine).toHaveBeenCalledWith(
         mockTranscript, 
-        'Generated summary content', 
-        expect.any(String)
+        'Generated summary content',
+        expect.any(String),
+        ''
       );
     });
   });

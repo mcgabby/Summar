@@ -374,7 +374,7 @@ export default class SummarPlugin extends Plugin {
                 .setIcon("file")
                 .onClick(async () => {
                   try {
-                    // this.handleFileAction(file);
+                    await this.audioHandler.prepareTranscription();
                     const files = await this.convertTFileToFileArray([file]);
                     SummarDebug.log(1, `File selected: ${file.path}`);
                     if (files && files.length > 0) {
@@ -431,7 +431,7 @@ export default class SummarPlugin extends Plugin {
               .setTitle("Summarize meeting from multiple audio files")
               .setIcon("folder")
               .onClick(async () => {
-                // this.handleFolderAction(file);
+                await this.audioHandler.prepareTranscription();
                 const files = await this.convertTFolderToFileArray(file);
                 SummarDebug.log(1, `Folder selected: ${file.path}`);
                 if (files && files.length > 0) {
@@ -734,7 +734,7 @@ export default class SummarPlugin extends Plugin {
           return;
         }
 
-        // 파일 경로를 File 객체로 변환
+        await this.audioHandler.prepareTranscription();
         const files = await Promise.all(
           audioFiles.map(async (filePath) => {
             const content = await this.app.vault.adapter.readBinary(filePath);
@@ -750,7 +750,7 @@ export default class SummarPlugin extends Plugin {
         const summarized = await this.recordingManager.summarize(transcriptedText, newFilePath);
       } catch (error) {
         SummarDebug.error(0, "Error reading directory:", error);
-        SummarDebug.Notice(1, "Failed to access the specified directory.");
+        SummarDebug.Notice(1, String(error));
       }
     }
 
@@ -1174,7 +1174,7 @@ export default class SummarPlugin extends Plugin {
   private async convertTFolderToFileArray(folder: TFolder): Promise<File[]> {
     const files: File[] = [];
     const folderFiles = this.app.vault.getFiles().filter(
-      (file) => file.path.startsWith(folder.path)
+      (file) => folder.isRoot() || file.path.startsWith(folder.path + "/")
     );
 
     for (const tFile of folderFiles) {

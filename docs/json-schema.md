@@ -103,6 +103,7 @@ AI 모델 목록 및 분류 - 각 기능별 사용 가능한 모델과 기본 �
 
 - `_meta.asOf`, `currency`, `basis`, `sources`에 기준일·통화·요금 기준·공식 출처를 기록한다.
 - `inputPerK`, `outputPerK`, `audioPerK`는 1,000토큰당 USD, 과거 OpenAI 파일 전사 기록의 `inputPerMinute`는 분당 USD다. 예를 들어 `gpt-transcribe`의 분당 단가는 $0.0045다.
+- OpenAI STT는 요청별 오디오 길이(초)를 60으로 나눈 뒤 `inputPerMinute`를 곱한다. Gemini STT의 두 활성 모델은 입력 `promptTokenCount`에 `audioPerK`를, 출력 `candidatesTokenCount + thoughtsTokenCount`에 `outputPerK`를 적용한다. 생각 토큰이 없으면 0으로 계산한다.
 - `gemini-3.1-pro-preview`는 입력 200,000토큰 이하에서 `under200k`(입력 $0.002, 출력 $0.012), 초과 시 `over200k`(입력 $0.004, 출력 $0.018)를 적용한다. 기존 모델 항목은 이전 사용 기록의 비용 계산에도 쓰인다.
 
 아래는 공급자별 항목 예시다.

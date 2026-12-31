@@ -26,6 +26,7 @@ module.exports = {
   Platform: {
     isMobile: false,
     isDesktop: true,
+    isDesktopApp: true,
     isWin: false,
     isMac: true,
     isLinux: false

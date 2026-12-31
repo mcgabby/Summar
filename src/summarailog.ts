@@ -780,15 +780,17 @@ export class TrackedAPIClient {
         }
 
         if (provider === 'gemini' && responseData.usageMetadata) {
+            const usage = responseData.usageMetadata;
+            const output = (usage.candidatesTokenCount || 0) + (feature === 'stt' ? usage.thoughtsTokenCount || 0 : 0);
             return {
                 requestTokens: responseData.usageMetadata.promptTokenCount,
-                responseTokens: responseData.usageMetadata.candidatesTokenCount,
+                responseTokens: output,
                 totalTokens: responseData.usageMetadata.totalTokenCount,
                 actualModelUsed: responseData.modelVersion,
                 cost: this.calculateGeminiCost(model, 
                     { 
                         promptTokenCount: responseData.usageMetadata.promptTokenCount,
-                        candidatesTokenCount: responseData.usageMetadata.candidatesTokenCount
+                        candidatesTokenCount: output
                     }, 
                     (feature === 'stt'))
             };
