@@ -406,80 +406,22 @@ export function getAvailableFilePath(basePath: string, suffix: string, plugin: S
 }
 
 export async function showSettingsTab(plugin: SummarPlugin, tabname: string) {
-  // Set savedTabId before opening so any display() triggered by open-settings
-  // already renders the correct tab (avoids a redundant display() call)
-  plugin.summarSettingTab.savedTabId = tabname;
+  const settingTab = plugin.summarSettingTab;
+  const setting = (plugin.app as any).setting;
 
-  // 설정 창 열기
-  (plugin.app as any).commands.executeCommandById("app:open-settings");
+  // Set savedTabId before opening so any display() triggered by opening the
+  // settings already renders the correct tab
+  settingTab.savedTabId = tabname;
+  setting.open();
 
-  // Shadow DOM까지 모두 탐색하는 재귀 함수
-  const deepQuerySelectorAll = (root: ParentNode, selector: string): HTMLElement[] => {
-    const elements = Array.from(root.querySelectorAll(selector)) as HTMLElement[];
-    const shadowHosts = Array.from(root.querySelectorAll('*')).filter(el => (el as HTMLElement).shadowRoot) as HTMLElement[];
-
-    shadowHosts.forEach(shadowHost => {
-      if (shadowHost.shadowRoot) {
-        elements.push(...deepQuerySelectorAll(shadowHost.shadowRoot, selector));
-      }
-    });
-
-    return elements;
-  };
-
-  // Summar 설정창이 열릴 때까지 감시하는 함수
-  const waitForSummarTab = () => {
-    const settingsContainer = document.querySelector('.mod-settings');
-    if (settingsContainer) {
-      // SummarDebug.log(3, "설정창 감지 완료");
-
-      // 현재 선택된 탭 확인
-      const activeTab = settingsContainer.querySelector('.vertical-tab-nav-item.is-active') as HTMLElement;
-      if (activeTab) {
-        // SummarDebug.log(3, "현재 선택된 탭:", activeTab.innerText);
-      }
-
-      // Summar 탭 찾기
-      const navLinks = deepQuerySelectorAll(settingsContainer, '.vertical-tab-nav-item');
-      let summarTabFound = false;
-
-      navLinks.forEach((link) => {
-        const linkEl = link as HTMLElement;
-
-        if (linkEl.innerText.includes("Summar")) {
-          summarTabFound = true;
-
-          if (linkEl.classList.contains('is-active')) {
-            // Summar is already the active settings tab.
-            // display() was already called by executeCommandById with the correct
-            // savedTabId, so only a DOM-level tab switch is needed.
-            plugin.summarSettingTab.activateTab(tabname);
-          } else {
-            // Summar is not yet active: click to navigate to it.
-            // savedTabId is already set, so the resulting display() call will
-            // render the correct internal tab immediately.
-            const clickEvent = new MouseEvent('click', {
-              bubbles: true,
-              cancelable: true,
-              view: window
-            });
-            linkEl.dispatchEvent(clickEvent);
-          }
-        }
-      });
-
-      // Summar 탭을 찾지 못하면 계속 감시
-      if (!summarTabFound) {
-        requestAnimationFrame(waitForSummarTab);
-      }
-    } else {
-      // SummarDebug.log(3, "설정창이 아직 로드되지 않음, 다시 확인...");
-      requestAnimationFrame(waitForSummarTab);
-    }
-  };
-
-  // 설정창이 완전히 열릴 때까지 감시 시작
-  requestAnimationFrame(waitForSummarTab);
+  // Use Obsidian's settings object instead of searching the DOM: the settings
+  // may be in a separate window, outside this window's document.
+  if (setting.activeTab === settingTab) {
+    // Already rendered, so a DOM-level switch avoids a redundant display() call
+    settingTab.activateTab(tabname);
+  } else {
+    setting.openTabById(plugin.manifest.id);
+  }
 }
 
 export class SummarTooltip {
