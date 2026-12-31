@@ -137,9 +137,9 @@ const shouldAutoLaunch =
 | Link Pattern | `https?://\S*zoom\.us\S*` | `https?://meet\.google\.com/[a-z]+-[a-z]+-[a-z]+` |
 | App Type | Native app (독립 프로세스) | Browser-based (브라우저 탭) |
 | Launch | `open "zoom_url"` | `open "meet_url"` |
-| Meeting Detection | `pgrep -x "CptHost"` (프로세스 감지) | **불가능** (브라우저 탭이므로 프로세스 감지 불가) |
+| Meeting Detection | `pgrep -x "CptHost"` (프로세스 감지) | Chrome, Safari, Edge 탭의 회의 주소 확인 (5초 간격, 참여 여부는 구분하지 않음) |
 | End Detection | CptHost 프로세스 종료 감지 | **캘린더 일정 종료 시간 기반 + 사용자 확인** |
-| Recording Start | CptHost 감지 시 자동 시작 | 일정 시작 시간에 자동 시작 |
+| Recording Start | CptHost 감지 시 자동 시작 | 일정 시작 시간 또는 회의 주소 감지 시 자동 시작 (**참여 전 대기 화면 포함**) |
 | Recording Stop | CptHost 종료 감지 시 자동 종료 | 일정 종료 → 안내창 → 사용자 확인 후 종료 |
 
 ### 3.3 Implementation Flow
@@ -357,7 +357,7 @@ export class RecordingEndPromptModal extends Modal {
 |----------|------|-------------|
 | Link Detection | `zoom_link` field | `google_meet_link` field |
 | Auto Launch | setTimeout → `open "zoom_url"` | setTimeout → `open "meet_url"` |
-| Recording Start | CptHost 프로세스 감지 → 자동 | 일정 시작 시간 → 자동 |
+| Recording Start | CptHost 프로세스 감지 → 자동 | 일정 시작 시간 또는 회의 주소 감지 → 자동 (대기 화면 포함) |
 | Recording Stop | CptHost 종료 감지 → 자동 | 일정 종료 → 안내창 → 사용자 확인 |
 | Transcription | toggleRecording → sendAudioData | toggleRecording → sendAudioData (동일) |
 | Summarization | recordingManager.summarize() | recordingManager.summarize() (동일) |
@@ -370,6 +370,7 @@ export class RecordingEndPromptModal extends Modal {
 |------|----------|
 | Zoom + Google Meet 동시 존재 | Zoom 링크 우선 적용 |
 | Google Meet 종료 후 사용자가 계속 녹음 | 5분마다 안내창 반복 표시, 사용자 결정 존중 |
+| Google Meet 대기 화면 | 참여 전부터 녹음한다. 대기 화면과 회의 화면의 주소가 같아 구분하지 않으며, 의도한 동작이다 |
 | 일정 시작 전 이미 녹음 중 | 중복 녹음 방지 (isRecording 체크) |
 | 일정 없이 수동 녹음 | 기존 동작 유지 (안내창 표시 안 함) |
 | 안내창 표시 중 녹음이 이미 중지됨 | getRecorderState() 체크 후 안내창 미표시 |

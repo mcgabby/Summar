@@ -21,7 +21,7 @@
 
 ### Option 1: Quick Installation (Recommended)
 
-Download and install the latest version using our installer:
+Download and install the latest version using our installer (requires macOS 15.5 or later):
 
 1. **Download the installer**: [Summar Installer.dmg](https://github.com/mcgabby/Summar/releases/latest/download/Summar.Installer.dmg)
 2. **Run the installer**: Double-click the downloaded `.dmg` file and follow the installation steps
@@ -201,5 +201,4 @@ Architecture overview for unified calendar scheduling support:
 - **2026-02-19**: Added Google Meet auto-detection via AppleScript browser tab scanning (Chrome, Safari, Edge) with recording start/stop prompt
 - **2026-02-19**: Unified calendar scheduling to support both CalDAV and Google Calendar with `calendarType` setting
 - **2026-02-19**: Renamed Zoom-specific settings to video-meeting-agnostic names and consolidated schema migration to v2.0.2
-- **1.3.6 (unreleased)** — Set a per-vault plugin update source, select Gemini 3.1 Pro Preview for web summaries, transcript summaries and custom commands, and estimate API costs using the November 24 pricing catalog. [Update instructions](docs/user-manual.md#testing-plugin-updates)
-- **Unreleased** — Upgrades from 1.3.5 or earlier move OpenAI and retired Gemini transcription selections to `gemini-3.8-flash`. Gemini timestamps are references. Meeting summary and refinement default to `gemini-4-hydrogen`. Common Settings supports a shared GenAI PAT. Completed requests can be reused after an interruption, and meetings with empty captions can still be summarized from the available speech. [Transcribing a folder](docs/user-manual.md#folder-context-menu)
+- **1.3.21** — Share one GenAI PAT between OpenAI and Gemini in Common Settings. Transcription now uses Gemini only: upgrades from 1.3.5 or earlier move OpenAI and retired Gemini transcription selections to `gemini-3.8-flash`. Gemini timestamps are references. Meeting summary and refinement default to `gemini-4-hydrogen`. Completed requests can be reused after an interruption, and meetings with empty captions can still be summarized from the available speech. The calendar icon in the status bar opens the Schedule tab again when Obsidian shows settings in a separate window. Set a per-vault plugin update source, and estimate API costs using the November 24 pricing catalog. [Transcribing a folder](docs/user-manual.md#folder-context-menu) · [Update instructions](docs/user-manual.md#testing-plugin-updates)

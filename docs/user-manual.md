@@ -62,6 +62,11 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 - **STT model** — Only Gemini models are available. OpenAI and retired Gemini selections switch to `gemini-3.8-flash` (default) even without credentials. If the PAT or Gemini API key is missing, Summar names the required field before sending audio. Meeting summary and refinement use a separate model (default `gemini-4-hydrogen`).
 - **STT prompt** — Upgrades retain custom Gemini instructions but discard OpenAI transcription prompts. The Gemini defaults request a new caption for each utterance or speaker change, with file-relative times, speaker labels and audible events such as applause. You can edit the prompt for each model.
 - **Custom Vocabulary** — Enter names or specialist terms separated by commas. Summar removes duplicates and sends the terms with each Gemini request.
+- **Auto record on Video meeting** *(macOS/Desktop only)*: Records Zoom and Google Meet meetings automatically.
+  - Google Meet recording starts when a meeting link is open in a Chrome, Safari or Edge tab.
+  - **Recording starts on the Google Meet waiting screen, before you join.** Anything said there is recorded and transcribed. Summar checks the tab address, which is the same before and after you join.
+  - Closing the tab or leaving the meeting link stops the recording and starts transcription.
+  - If macOS asks whether Obsidian may control your browser, allow it. Summar needs this access to find Google Meet tabs.
 - **Recording Settings**:
   - Recording Unit sets the length of each saved recording file in **minutes** (1–20, default 15). Transcription starts after recording stops. Gemini receives one recording file per request.
   - Summar saves the transcript note. Enable saving to new notes to keep the summary and optional refinement in the vault as well.
@@ -90,8 +95,9 @@ The Summar plugin settings are organized into multiple tabs, each offering speci
 ### Schedule Tab (macOS/Desktop only)
 - **Calendar Integration**: Add up to 5 macOS calendars for event detection
 - **Auto-Launch Settings**:
-  - Toggle automatic Zoom meeting launch
+  - **Automatically launch video meetings for calendar events** opens the event's Zoom or Google Meet link at its start time. Google Meet opens in your default browser.
   - Option to launch only accepted meetings
+  - If **Auto record on Video meeting** is also on, recording starts when Summar opens a Google Meet event, before you join. If you are still recording at the event's end time, choose **Stop Recording** to transcribe and summarize, or **Remind in 5 min** to keep recording.
 - **Calendar Management**:
   - "Add Calendar" button to add calendar sources
   - Individual calendar selection dropdowns
